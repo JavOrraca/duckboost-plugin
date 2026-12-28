@@ -16,9 +16,9 @@ Choose one client. These commands register this repository as a marketplace and 
 
 ### Download a versioned copy
 
-**duckboost-plugin 0.1.0** is available as a [ZIP](dist/duckboost-plugin-0.1.0.zip) or [tarball](dist/duckboost-plugin-0.1.0.tar.gz). Both contain the same marketplace for Codex and Claude Code, with all four skills. Extract one archive and keep its hidden folders. Use the absolute path to the extracted `duckboost-plugin-0.1.0` directory in place of `JavOrraca/duckboost-plugin` below.
+**duckboost-plugin 0.2.0** is available as a [ZIP](dist/duckboost-plugin-0.2.0.zip) or [tarball](dist/duckboost-plugin-0.2.0.tar.gz). Both contain the same marketplace for Codex and Claude Code, with all four skills. Extract one archive and keep its hidden folders. Use the absolute path to the extracted `duckboost-plugin-0.2.0` directory in place of `JavOrraca/duckboost-plugin` below.
 
-The plugin follows its own semantic version. The matching [GitHub Release](https://github.com/JavOrraca/duckboost-plugin/releases) tag for this version is `v0.1.0`. See [AGENTS.md](AGENTS.md) for the release checklist.
+Starting with [v0.2.0](releases/0.2.0.md), plugin versions match the duckboost extension by default. Find older downloads, including [v0.1.0](https://github.com/JavOrraca/duckboost-plugin/releases/tag/v0.1.0), on [GitHub Releases](https://github.com/JavOrraca/duckboost-plugin/releases). See [AGENTS.md](AGENTS.md) for the release checklist.
 
 ### Codex CLI
 
@@ -55,7 +55,7 @@ For a first run, ask for the simulated examples with no access to your files. Fo
 
 ## How setup works
 
-The examples target **DuckDB 2.0.1 LTS** and **duckboost 0.1.1**. The plugin version is independent. The setup skill checks the actual connection and can guide an agent with permission to run SQL through a [community install](https://duckdb.org/community_extensions/extensions/duckboost). Community extensions run native code. Check the source and platform before installing. For manual setup, install once and load in each new session.
+The examples target **DuckDB 2.0.1 LTS** and **duckboost 0.2.0**. They also work with **duckboost 0.1.1**. The setup skill checks the actual connection and can guide an agent with permission to run SQL through a [community install](https://duckdb.org/community_extensions/extensions/duckboost). Community extensions run native code. Check the source and platform before installing. For manual setup, install once and load in each new session.
 
 ```sql
 INSTALL duckboost FROM community;
@@ -63,6 +63,8 @@ LOAD duckboost;
 SELECT version() AS engine, extension_version FROM duckdb_extensions()
 WHERE extension_name = 'duckboost' AND loaded;
 ```
+
+With duckboost 0.2.0 loaded, ask the agent to run `SELECT duckboost_agent_guide();` and read the offline guide. On 0.1.1, use the [hosted guide](https://javorraca.github.io/duckboost/AGENTS.md) or the four local skills. Installing the plugin leaves your extension version unchanged.
 
 If the client cannot execute SQL, the agent can still explain it and prepare a script. The [duckboost guide](https://javorraca.github.io/duckboost/agents.html) covers both hosted and offline instructions. For general DuckDB documentation and exploration, see [DuckDB's own skills](https://github.com/duckdb/duckdb-skills).
 

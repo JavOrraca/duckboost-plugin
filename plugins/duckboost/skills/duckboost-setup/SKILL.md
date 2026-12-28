@@ -56,13 +56,16 @@ Report versions, platform, source, the smoke test and anything still blocked.
 The native trainer appears as `reference`. XGBoost and LightGBM training
 require custom builds. CatBoost is import only. A source build may show a hash.
 
-If `duckboost_agent_guide` is listed, fetch `SELECT duckboost_agent_guide();`
-for the bundled Markdown. CLI agent mode clips long cells. For a complete
-copy use `duckdb -bail -list -noheader -c 'LOAD duckboost; SELECT duckboost_agent_guide();'`.
+duckboost 0.2.0 bundles an offline guide. If `duckboost_agent_guide` is listed,
+fetch `SELECT duckboost_agent_guide();` in the loaded session and use it for
+the simulated deliveries or a modeling walkthrough. CLI agent mode clips
+long cells. For a complete copy use
+`duckdb -bail -list -noheader -c 'LOAD duckboost; SELECT duckboost_agent_guide();'`.
 In DuckDB Python 2.0.1 use `con.sql("SELECT duckboost_agent_guide()").fetchall()[0][0]`.
 With `con.execute(...)`, consume the full result before the next query on the connection.
-For 0.1.1, use the [online guide](https://javorraca.github.io/duckboost/AGENTS.md)
-or the other local skills. The guide function is optional.
+If the function is absent, as on 0.1.1, use the
+[online guide](https://javorraca.github.io/duckboost/AGENTS.md) or the other
+local skills. The skills work without an extension upgrade.
 
 For errors, distinguish version or platform mismatch, network restrictions,
 missing permissions and stale sessions. Return the relevant error with

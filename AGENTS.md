@@ -1,9 +1,14 @@
 # Releasing duckboost-plugin
 
-Version this plugin independently of DuckDB and the duckboost extension.
+Match the duckboost extension's semantic version (`X.Y.Z`) by default,
+starting with `0.2.0`. Check the target extension release and its supported
+DuckDB version before preparing the plugin. If a separate plugin version
+is justified, for example to fix an installation issue between extension
+releases, explain the reason and list the supported extension versions in
+the release notes. Keep published versions immutable.
+
 Every plugin release must have a matching Git tag, a GitHub Release and
-both installable archives in `dist/`. Use semantic versions (`X.Y.Z`).
-The first plugin version is `0.1.0` and its tag is `v0.1.0`.
+both installable archives in `dist/`.
 
 ## Prepare a release
 
@@ -18,13 +23,13 @@ The first plugin version is `0.1.0` and its tag is `v0.1.0`.
    includes tracked plugin files, both marketplace definitions and the license.
    The version's release notes double as the archive README.
 3. Run `python3 scripts/package.py`. Commit both `dist/duckboost-plugin-X.Y.Z.zip`
-   and `dist/duckboost-plugin-X.Y.Z.tar.gz` with the source changes. Never
-   replace a published version with different contents. Bump the version
-   when the released plugin changes.
+   and `dist/duckboost-plugin-X.Y.Z.tar.gz` with the source changes. Keep the
+   current pair in `dist/` and preserve older archives on their GitHub Releases.
 4. Run `python3 scripts/package.py --check --tag vX.Y.Z` and
    `python3 tests/check_skills.py` with DuckDB 2.0.1 and duckboost installed.
-   Extract both files into clean directories. Check both clients can install
-   the extracted marketplace and see all four skills.
+   Test any supported fallback builds as well. Extract both files into
+   clean directories. Check both clients can install the extracted
+   marketplace and see all four skills.
 
 ## Publish and verify
 

@@ -1,0 +1,11 @@
+{
+  "name": "duckboost",
+  "version": "0.1.0",
+  "description": "Set up duckboost, train regression and classification models, and evaluate predictions in DuckDB.",
+  "author": {
+    "name": "Javier Orraca-Deatcu"
+  },
+  "homepage": "https://javorraca.github.io/duckboost/",
+  "repository": "https://github.com/JavOrraca/duckboost-plugin",
+  "license": "MIT"
+}

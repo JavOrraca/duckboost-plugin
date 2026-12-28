@@ -1,0 +1,16 @@
+{
+  "name": "duckboost-tools",
+  "owner": {
+    "name": "Javier Orraca-Deatcu"
+  },
+  "metadata": {
+    "description": "Agent skills for the duckboost DuckDB community extension."
+  },
+  "plugins": [
+    {
+      "name": "duckboost",
+      "source": "./plugins/duckboost",
+      "description": "Set up duckboost, train regression and classification models, and evaluate predictions in DuckDB."
+    }
+  ]
+}

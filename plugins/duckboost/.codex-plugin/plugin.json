@@ -1,0 +1,23 @@
+{
+  "name": "duckboost",
+  "version": "0.1.0",
+  "description": "Set up duckboost, train regression and classification models, and evaluate predictions in DuckDB.",
+  "author": {
+    "name": "Javier Orraca-Deatcu"
+  },
+  "homepage": "https://javorraca.github.io/duckboost/",
+  "repository": "https://github.com/JavOrraca/duckboost-plugin",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "duckboost",
+    "logo": "./assets/icon.png",
+    "brandColor": "#093F3B",
+    "shortDescription": "Train and evaluate prediction models in DuckDB",
+    "defaultPrompt": [
+      "Check whether I can use duckboost in my DuckDB session.",
+      "Use duckboost to predict delivery times and explain the typical error.",
+      "Help me predict which orders will arrive late with duckboost."
+    ]
+  }
+}

@@ -14,6 +14,12 @@ How many late trips did you miss, and how many false alarms were there?
 
 Choose one client. These commands register this repository as a marketplace and install only the Markdown skills. The plugin includes no hooks, server, database credentials or extension binaries. Start a new session after installation.
 
+### Download a versioned copy
+
+**duckboost-plugin 0.1.0** is available as a [ZIP](dist/duckboost-plugin-0.1.0.zip) or [tarball](dist/duckboost-plugin-0.1.0.tar.gz). Both contain the same marketplace for Codex and Claude Code, with all four skills. Extract one archive and keep its hidden folders. Use the absolute path to the extracted `duckboost-plugin-0.1.0` directory in place of `JavOrraca/duckboost-plugin` below.
+
+The plugin follows its own semantic version. The matching [GitHub Release](https://github.com/JavOrraca/duckboost-plugin/releases) tag for this version is `v0.1.0`. See [AGENTS.md](AGENTS.md) for the release checklist.
+
 ### Codex CLI
 
 Run in a terminal with a version of Codex that supports `codex plugin`.
@@ -61,6 +67,8 @@ WHERE extension_name = 'duckboost' AND loaded;
 If the client cannot execute SQL, the agent can still explain it and prepare a script. The [duckboost guide](https://javorraca.github.io/duckboost/agents.html) covers both hosted and offline instructions. For general DuckDB documentation and exploration, see [DuckDB's own skills](https://github.com/duckdb/duckdb-skills).
 
 ## Check a local checkout
+
+Run `python3 scripts/package.py --check` from the source checkout to verify both marketplaces, the installed plugin versions and both archives in `dist/`. Use `python3 scripts/package.py` to regenerate the files.
 
 Run `python3 tests/check_skills.py` with a DuckDB 2.0.1 CLI and duckboost already installed. Pass the CLI path as the first argument to use a local build. The tests read the manifests and run each SQL block in a fresh in-memory session on synthetic data. No install or user database is needed during the test.
 

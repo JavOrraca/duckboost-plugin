@@ -25,12 +25,14 @@ def run(sql):
     return [json.loads(line) for line in result.stdout.splitlines() if line]
 
 
-def examples(name):
+def examples(name, source=None):
     path = PLUGIN / "skills" / f"duckboost-{name}" / "SKILL.md"
     text = path.read_text(encoding="utf-8")
     assert text.startswith(f"---\nname: {path.parent.name}\ndescription: "), path
     blocks = re.findall(r"^```sql\n(.*?)^```$", text, re.M | re.S)
     assert any("data/penguins.csv" in sql for sql in blocks), path
+    if source:
+        blocks = [re.sub(r"read_csv\('data/penguins.csv'[^)]*\)", source, sql) for sql in blocks]
     return [run(sql) for sql in blocks]
 
 
@@ -51,8 +53,19 @@ assert status[0]["engine"] == "v2.0.1" and setup[-1]["can_predict"]
 assert profile[0]["birds"] == 344 and profile[0]["missing_mass"] == 2
 assert profile[0]["missing_sex"] == 11
 assert int(profile[0]["invalid_mass"]) == int(profile[0]["changed_labels"]) == 0
+assert int(profile[0]["nonfinite_mass"]) == 0
 assert {r["measurement"] for r in profile[1:]} == {"bill_length_mm", "bill_depth_mm", "flipper_length_mm"}
 assert all(r["records"] == 344 and r["missing"] == 2 and r["invalid"] == 0 for r in profile[1:])
+
+# Reuse the documented cleanup and aggregation on dirty values.
+[dirty] = examples("prepare", """(SELECT 'Adelie' AS species, 'male' AS sex, x AS body_mass_g,
+    x AS bill_length_mm, x AS bill_depth_mm, x AS flipper_length_mm
+    FROM (VALUES (' NA '), ('NaN'), ('inf'), ('-inf'), ('oops'), (' 32 '), ('33')) AS t(x))""")
+assert dirty[0]["missing_mass"] == 1
+assert int(dirty[0]["invalid_mass"]) == 1 and int(dirty[0]["nonfinite_mass"]) == 3
+for row in dirty[1:]:
+    assert (row["missing"], row["invalid"], int(row["nonfinite"])) == (1, 1, 3)
+    assert (row["smallest_mm"], row["largest_mm"]) == (32, 33)
 
 [regression] = examples("regression")
 assert [r["birds"] for r in regression[:-1]] == [69, 69, 68, 68, 68]

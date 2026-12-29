@@ -12,7 +12,8 @@ the original untouched and share summary counts instead of private rows.
 
 ## Inspect before cleaning
 
-1. Preview the structure with `DESCRIBE SELECT * FROM read_csv('file.csv', all_varchar=true);`.
+1. Preview the structure with `DESCRIBE SELECT * FROM read_csv('file.csv', all_varchar=true, hive_partitioning=false);`.
+   Use physical CSV fields only. A folder like `year=2025` can otherwise replace a column.
    Check delimiter, quoting, encoding and headers. For Excel, use DuckDB's
    [excel extension](https://duckdb.org/docs/stable/core_extensions/excel)
    if available and allowed. Inspect the right tab with
@@ -41,18 +42,19 @@ and malformed numbers before making a separate view for inspection.
 
 ```sql
 CREATE TEMP MACRO clean_text(x) AS
-  nullif(trim(x, ' ' || chr(9) || chr(10) || chr(13) || chr(160)), '');
+  nullif(nullif(trim(x, ' ' || chr(9) || chr(10) || chr(13) || chr(160)), ''), 'NA');
 
 CREATE TEMP TABLE birds AS
 SELECT row_number() OVER () AS bird_id, *
-FROM read_csv('data/penguins.csv', nullstr='NA', all_varchar=true);
+FROM read_csv('data/penguins.csv', nullstr='NA', all_varchar=true, hive_partitioning=false);
 
 SELECT count(*) AS birds,
        count(*) - count(clean_text(body_mass_g)) AS missing_mass,
        count(*) - count(clean_text(sex)) AS missing_sex,
        countif(clean_text(species) IS DISTINCT FROM species) AS changed_labels,
        countif(clean_text(body_mass_g) IS NOT NULL
-         AND try_cast(clean_text(body_mass_g) AS DOUBLE) IS NULL) AS invalid_mass
+         AND try_cast(clean_text(body_mass_g) AS DOUBLE) IS NULL) AS invalid_mass,
+       countif(NOT isfinite(try_cast(clean_text(body_mass_g) AS DOUBLE))) AS nonfinite_mass
 FROM birds;
 
 CREATE TEMP VIEW measurements AS
@@ -64,12 +66,17 @@ FROM birds UNPIVOT INCLUDE NULLS (
 
 SELECT measurement, count(*) AS records, count(*) - count(cleaned) AS missing,
        count(cleaned) - count(mm) AS invalid,
-       min(mm) AS smallest_mm, max(mm) AS largest_mm
+       countif(NOT isfinite(mm)) AS nonfinite,
+       min(mm) FILTER (WHERE isfinite(mm)) AS smallest_mm,
+       max(mm) FILTER (WHERE isfinite(mm)) AS largest_mm
 FROM measurements GROUP BY measurement ORDER BY measurement;
 ```
 
 Expect 344 birds and three measurements per bird, including six missing
-measurements. The row number tracks this file order only. Keep the original
+measurements. The audit treats trimmed blanks and `NA` as missing.
+It counts failed conversions separately from `NaN` and infinities.
+Only finite numbers contribute to the ranges.
+The row number tracks this file order only. Keep the original
 one-row-per-bird table for predicting one mass per bird.
 
 ## Turn monthly columns into rows

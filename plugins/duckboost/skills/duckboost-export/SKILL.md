@@ -31,8 +31,17 @@ a standalone skill folder replace `skills/duckboost-export/scripts/` with
    the test rows. Defaults are 30 trees, depth 3, learning rate 0.1 and
    seed 42. Set `--n-estimators`, `--max-depth`, `--learning-rate` and
    `--seed` consistently across runs.
-3. Replace `--pilot` with `--output mass.sql` **once** to refit and test
-   the chosen workflow. Choose a new path. The helper refuses to overwrite.
+3. With permission to save a local report, redirect the JSON below to a new
+   private file with `> pilot.json`. Alternatively, save the JSON from
+   `tune.py` for the agreed plan. Keep the report local. It contains the
+   CSV's SHA-256 fingerprint, headers, input roles, cleaning and split rules,
+   counts, settings, versions and any binary threshold.
+4. Replace `--pilot` with `--pilot-report pilot.json --output mass.sql`
+   **once** to refit and test the chosen workflow. Pass the chosen settings.
+   The helper checks for a matching validation fit before using the test
+   rows. If the data or threshold changes, repeat validation. Without a
+   saved report, `--output mass.sql` still works and `pilot_checked` is false.
+   Use a new output path. The helper refuses to overwrite.
 
 ```sh
 python3 skills/duckboost-export/scripts/workflow.py data/penguins.csv \
@@ -42,8 +51,9 @@ python3 skills/duckboost-export/scripts/workflow.py data/penguins.csv \
 
 For a second question, “Is this bird a Gentoo?”, choose the positive
 event explicitly. Every other nonmissing label is negative. Replace
-`--pilot` with `--output gentoo.sql` after selecting the threshold on
-validation data using the costs of missed events and false alarms.
+`--pilot` with `--pilot-report event.json --output gentoo.sql` after
+selecting the threshold on validation data using the costs of missed
+events and false alarms. Save the chosen validation run as `event.json`.
 
 ```sh
 python3 skills/duckboost-export/scripts/workflow.py data/penguins.csv \
@@ -53,7 +63,8 @@ python3 skills/duckboost-export/scripts/workflow.py data/penguins.csv \
 
 ### What gets learned and saved
 
-- Specify the actual column names under `--numeric` and/or `--categorical`.
+- Specify physical CSV headers under `--numeric` and/or `--categorical`.
+  The reader ignores directory keys and virtual columns such as `filename`.
   Quote names with spaces. Keep the ID, outcome and later information out
   of the predictors. The helper trims surrounding spaces, tabs, line breaks
   and nonbreaking spaces. Empty strings and exact `NA` after trimming become
@@ -84,7 +95,7 @@ Include missed events and false alarms. Say when a simple guess wins.
 ## Reuse the file
 
 In a fresh DuckDB CLI session, use this batch or create `incoming` from
-`read_csv('new_birds.csv', header=true, all_varchar=true)`. Each row needs
+`read_csv('new_birds.csv', header=true, all_varchar=true, hive_partitioning=false)`. Each row needs
 a unique, non-NULL `id` plus the named predictors. Choose a different key
 with `--id bird_tag` at fit time. The training CSV needs no ID column.
 
@@ -141,7 +152,7 @@ SET preserve_insertion_order=true;
 CREATE TEMP TABLE parts AS
 WITH birds AS (
   SELECT row_number() OVER () AS id, body_mass_g AS mass, bill_length_mm, island
-  FROM read_csv('data/penguins.csv', nullstr='NA')
+  FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 )
 SELECT *, ntile(5) OVER (ORDER BY hash(id, 42::BIGINT), id) AS fold
 FROM birds WHERE isfinite(mass);

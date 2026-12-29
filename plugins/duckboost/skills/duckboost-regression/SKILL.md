@@ -45,7 +45,7 @@ WITH birds AS (
                      bill_depth_mm := bill_depth_mm::DOUBLE,
                      flipper_length_mm := flipper_length_mm::DOUBLE,
                      island := island, sex := sex) AS features
-  FROM read_csv('data/penguins.csv', nullstr='NA')
+  FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 )
 SELECT *, ntile(5) OVER (ORDER BY hash(id, 42::BIGINT), id) AS fold
 FROM birds WHERE isfinite(mass);

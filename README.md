@@ -51,12 +51,12 @@ Start a new session in your project after installation.
 
 ### Local or pinned installation
 
-Download **duckboost-plugin 0.2.1** as a [ZIP](dist/duckboost-plugin-0.2.1.zip)
-or [tarball](dist/duckboost-plugin-0.2.1.tar.gz). These are complete
+Download **duckboost-plugin 0.2.2** as a [ZIP](dist/duckboost-plugin-0.2.2.zip)
+or [tarball](dist/duckboost-plugin-0.2.2.tar.gz). These are complete
 marketplaces for Codex and Claude Code. Extract one, keep hidden directories
 and replace `JavOrraca/duckboost-plugin` above with the absolute path to the
-extracted `duckboost-plugin-0.2.1` directory. See the
-[release notes](releases/0.2.1.md) and
+extracted `duckboost-plugin-0.2.2` directory. See the
+[release notes](releases/0.2.2.md) and
 [previous downloads](https://github.com/JavOrraca/duckboost-plugin/releases).
 
 Other agents can read any `SKILL.md` linked below. In a plugin or checkout,
@@ -105,6 +105,17 @@ helpers need Python 3.10+ and the DuckDB CLI. They use fixed random splits
 for independent rows. For grouped or time-dependent data, use the SQL
 workflow with your own split.
 
+On a single CSV, the helpers ignore directory names such as `region=west`
+and use only columns from the file. Pass the same `--id` to tuning and
+export if your incoming key has a custom name.
+
+To check a final fit against validation, save the JSON from `tune.py` or
+`workflow.py --pilot` in a new private file and add `--pilot-report pilot.json`
+to the `--output` command. The helper checks the file fingerprint, headers,
+cleaning rules, split counts, versions, threshold and selected settings before
+testing. Keep the report local. It includes field names and any positive label.
+See the [export walkthrough](plugins/duckboost/skills/duckboost-export/SKILL.md).
+
 For regression, the export helper can adjust predictions that tend to be
 too high or low. Decide before the first fit. Use `--calibrate` with both
 `--pilot` and the final `--output` run. It reserves group 3 of 5 for
@@ -113,7 +124,7 @@ measured and predicted values to each estimate. Compare on group 4 before
 using group 5 for the final test. Calibration can also make estimates worse.
 
 Use **DuckDB 2.0.1 LTS** with duckboost. The SQL examples also run with
-duckboost 0.1.1 and 0.2.0. A [community install](https://duckdb.org/community_extensions/extensions/duckboost)
+duckboost 0.1.1, 0.2.0 and 0.2.1. A [community install](https://duckdb.org/community_extensions/extensions/duckboost)
 downloads native code. Check the source and platform first. Install once
 and load in each session.
 

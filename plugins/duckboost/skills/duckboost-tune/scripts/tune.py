@@ -35,6 +35,7 @@ def main():
     parser.add_argument("--categorical", nargs="+", default=[])
     parser.add_argument("--positive", help="Positive class for a binary target")
     parser.add_argument("--threshold", type=float)
+    parser.add_argument("--id", default="id", help="Incoming ID column used to measure the scoring query")
     parser.add_argument("--calibrate", action="store_true", help="Reserve fold 3 for a median residual correction")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--duckdb", default="duckdb")
@@ -42,7 +43,7 @@ def main():
     # Deliberately no --output option. Only the separately chosen final fit may see test scores.
     base = [
         sys.executable, str(WORKFLOW), str(args.csv.resolve()), "--pilot",
-        "--target", args.target, "--seed", str(args.seed), "--duckdb", args.duckdb,
+        "--target", args.target, "--id", args.id, "--seed", str(args.seed), "--duckdb", args.duckdb,
     ]
     if args.numeric:
         base.extend(["--numeric", *args.numeric])
@@ -69,7 +70,9 @@ def main():
             parser.error("The CSV changed during the search. Use a fixed snapshot and retry.")
         if row["stage"] != "validation":
             parser.error("Expected a validation-only fit.")
-        results.append(dict(plan=label, n_estimators=rounds, max_depth=depth, learning_rate=rate, **row))
+        if results and row["contract"] != results[0]["contract"]:
+            parser.error("The CSV or input contract changed between candidates.")
+        results.append(dict(plan=label, **row))
     print(json.dumps(results, allow_nan=False, indent=2))
 
 

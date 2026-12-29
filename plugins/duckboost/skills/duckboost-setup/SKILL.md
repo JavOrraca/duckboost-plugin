@@ -49,7 +49,7 @@ SELECT DISTINCT function_name FROM duckdb_functions()
 WHERE starts_with(function_name, 'duckboost_') ORDER BY 1;
 
 WITH birds AS (
-  FROM read_csv('data/penguins.csv', nullstr='NA')
+  FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 ), fit AS (
   SELECT duckboost_train(body_mass_g, [flipper_length_mm],
     MAP {'task':'regression', 'backend':'native', 'n_estimators':'5'}) AS model

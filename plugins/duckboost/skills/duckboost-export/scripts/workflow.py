@@ -1,10 +1,16 @@
 """Fit a local CSV and export one DuckDB query. See ../SKILL.md for examples."""
 
 import argparse
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
 import subprocess
+
+
+TRAIN_LIMIT = 2000
+EVAL_LIMIT = 1000
+TRIM_CODES = [32, 9, 10, 13, 160]
 
 
 def arguments():
@@ -23,6 +29,8 @@ def arguments():
     p.add_argument("--seed", type=int, default=42, help="Model seed. The split always uses 42.")
     p.add_argument("--duckdb", default="duckdb", help="DuckDB 2.0.1 CLI with duckboost installed")
     p.add_argument("--verify-duckdb", help="Optional stock 2.0.1 CLI to check the exported query")
+    p.add_argument("--pilot-report", type=Path,
+                   help="Check the JSON from --pilot or tune.py before the final fit")
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--pilot", action="store_true", help="Measure validation only, without writing")
     mode.add_argument("--output", type=Path, help="Evaluate test rows once and create a new SQL file")
@@ -34,6 +42,8 @@ def arguments():
         p.error("Output already exists. Choose a new file.")
     if a.output and not a.output.parent.is_dir():
         p.error("The output directory must exist.")
+    if a.pilot_report and not a.output:
+        p.error("--pilot-report requires --output.")
     names = [a.id, a.target, *a.numeric, *a.categorical]
     if len(names) < 3 or any(not c.strip() for c in names) or len(set(map(str.casefold, names))) != len(names):
         p.error("Supply at least one predictor and distinct names for ID, target and features.")
@@ -61,7 +71,7 @@ def literal(value):
 
 
 def clean(column, numeric):
-    whitespace = "' ' || chr(9) || chr(10) || chr(13) || chr(160)"
+    whitespace = " || ".join("' '" if c == 32 else f"chr({c})" for c in TRIM_CODES)
     text = f"nullif(nullif(trim(CAST({column} AS VARCHAR), {whitespace}), ''), 'NA')"
     return f"try_cast({text} AS DOUBLE)" if numeric else text
 
@@ -72,10 +82,39 @@ def execute(cli, sql):
                             input=sql, capture_output=True, encoding="utf-8")
     if result.returncode:
         raise SystemExit(result.stderr.strip() or "DuckDB query failed.")
-    return [json.loads(line) for line in result.stdout.splitlines() if line]
+    return [json.loads(line) for line in result.stdout.split("\n") if line]
+
+
+def fingerprint(path):
+    digest = sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def snapshot_state(path):
+    # Check for changes during a fit without hashing the entire CSV a second time.
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def check_pilot(path, required):
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise SystemExit("Expected a JSON pilot report from --pilot or tune.py.") from exc
+    candidates = saved if isinstance(saved, list) else [saved]
+    for item in candidates:
+        if isinstance(item, dict) and all(item.get(k) == v for k, v in required.items()):
+            return
+    raise SystemExit("No matching validation fit in the pilot report. Check the CSV, versions, "
+                     "settings, input fields, preprocessing and split counts before testing.")
 
 
 def workflow(a):
+    before = snapshot_state(a.csv)
+    snapshot = fingerprint(a.csv)
     names = a.numeric + a.categorical
     columns = [f"v{i}" for i in range(len(names))]
     pairs = list(zip(columns, map(ident, names)))
@@ -93,19 +132,58 @@ def workflow(a):
                        / count(*) OVER ({partition}), id LIMIT {limit}"""
         return sql
 
+    # Project * before binding requested names to hide virtual columns such as filename.
+    # Ignore Hive directory keys, which would otherwise override matching CSV fields.
     # Assign IDs before filtering. Fold 5 never participates in a pilot.
     train = f"< {fold}" + (" AND fold <> 3" if a.calibrate else "")
-    inputs = f"""
+    split = f"""
 SET preserve_insertion_order = true;
+CREATE TEMP VIEW csv_input AS
+SELECT * FROM read_csv({literal(a.csv)}, header=true, all_varchar=true, nullstr='NA', hive_partitioning=false);
 CREATE TEMP TABLE observations AS
 SELECT row_number() OVER () AS id, {label} AS y,
        {', '.join(f'r.{name} AS {col}' for col, name in pairs)}
-FROM read_csv({literal(a.csv)}, header=true, all_varchar=true, nullstr='NA') AS r;
+FROM csv_input AS r;
 CREATE TEMP TABLE parts AS
 SELECT *, ntile(5) OVER ({partition} ORDER BY hash(id, 42::BIGINT), id) AS fold
 FROM observations WHERE isfinite(y);
-CREATE TEMP TABLE training AS {subset(train, 2000)};
-CREATE TEMP TABLE assessment AS {subset(f'= {fold}', 1000)};
+"""
+    settings = dict(n_estimators=a.n_estimators, max_depth=a.max_depth, learning_rate=a.learning_rate)
+    # Keep snapshot details in the local report only, never in the portable scoring SQL.
+    contract = dict(csv_sha256=snapshot, target=a.target, positive=a.positive, id=a.id,
+                    numeric=a.numeric, categorical=a.categorical, seed=a.seed,
+                    cleaning=dict(trim_codepoints=TRIM_CODES, missing=["", "NA"],
+                                  numeric="DOUBLE, training median when available for missing, invalid or nonfinite",
+                                  categorical="case sensitive, unseen treated as missing"),
+                    split=dict(method="ntile(5) by hash(file row number, 42::BIGINT), file row number",
+                               stratified=bool(a.positive), validation=4, test=5,
+                               calibration=3 if a.calibrate else None,
+                               sampling="fractional rank by hash(id, 7), id within each stratum",
+                               train_limit=TRAIN_LIMIT, evaluation_limit=EVAL_LIMIT))
+    metadata = """
+SELECT version() AS engine, extension_version AS duckboost
+FROM duckdb_extensions() WHERE extension_name='duckboost' AND loaded;
+SELECT list(name ORDER BY cid) AS headers FROM pragma_table_info('csv_input');
+"""
+    if a.pilot_report:
+        # Check the snapshot and the expected pilot cohort sizes before fitting or testing.
+        versions, headers, counts = execute(a.duckdb, "LOAD duckboost;\n" + split + metadata + f"""
+SELECT least(countif(fold < 4 {'AND fold <> 3' if a.calibrate else ''}), {TRAIN_LIMIT})::BIGINT AS train_rows,
+       least(countif(fold = 4), {EVAL_LIMIT})::BIGINT AS eval_rows,
+       least(countif(fold = 3 AND {a.calibrate}), {EVAL_LIMIT})::BIGINT AS calibration_rows,
+       (SELECT count(*) FROM observations) - count(*) AS excluded_targets FROM parts;
+""")
+        if not a.calibrate:
+            del counts["calibration_rows"]
+        required = dict(stage="validation", contract=dict(**contract, **headers), **versions, **counts, **settings)
+        if a.positive:
+            required["threshold"] = a.threshold
+        check_pilot(a.pilot_report, required)
+        if snapshot_state(a.csv) != before:
+            raise SystemExit("The CSV changed while checking the pilot report.")
+    inputs = split + f"""
+CREATE TEMP TABLE training AS {subset(train, TRAIN_LIMIT)};
+CREATE TEMP TABLE assessment AS {subset(f'= {fold}', EVAL_LIMIT)};
 """
     if not a.pilot:
         # A category longer than all training values is guaranteed to be unseen.
@@ -126,10 +204,9 @@ INSERT INTO assessment SELECT -1, NULL, {', '.join(unseen)}, NULL FROM training 
     if a.calibrate:
         correction = f"""SELECT count(*) AS calibration_rows,
             median(y - duckboost_predict_raw(model, {row})) AS adjustment
-            FROM ({subset('= 3', 1000)}) CROSS JOIN fit"""
+            FROM ({subset('= 3', EVAL_LIMIT)}) CROSS JOIN fit"""
     opts = dict(backend="native", task="binary" if a.positive else "regression",
-                numeric_imputation="median", n_estimators=a.n_estimators, max_depth=a.max_depth,
-                learning_rate=a.learning_rate, seed=a.seed)
+                numeric_imputation="median", **settings, seed=a.seed)
     options = ", ".join(f"{literal(k)}:{literal(v)}" for k, v in opts.items())
     metrics = f"""
     avg((y - baseline)^2) AS baseline_brier, avg((y - p)^2) AS model_brier,
@@ -139,8 +216,7 @@ INSERT INTO assessment SELECT -1, NULL, {', '.join(unseen)}, NULL FROM training 
     sql = f"""
 LOAD duckboost;
 {inputs}
-SELECT version() AS engine, extension_version AS duckboost
-FROM duckdb_extensions() WHERE extension_name='duckboost' AND loaded;
+{metadata}
 SELECT CASE WHEN count(*) <> {2 if a.positive else 1} OR min(n) < 5
        THEN error('Need five usable targets per class or five for regression.')
        ELSE sum(n)::BIGINT END AS usable
@@ -161,20 +237,21 @@ FROM fit CROSS JOIN correction;
 """
     if not a.pilot:
         sql += "SELECT id, p FROM scores ORDER BY id DESC;"
-    versions, _, metrics_row, fitted, *expected = execute(a.duckdb, sql)
+    versions, headers, _, metrics_row, fitted, *expected = execute(a.duckdb, sql)
+    contract.update(headers)
     key = "r." + ident(a.id)
     projection = ",\n         ".join(f"{expr} AS f{i}" for i, expr in enumerate(features(True)))
     output = (f"prediction AS probability, prediction >= {a.threshold} AS predicted_positive"
               if a.positive else "prediction")
-    contract = dict(target=a.target, positive=a.positive, **versions, **opts)
+    recipe = dict(target=a.target, positive=a.positive, **versions, **opts)
     if a.calibrate:
         offset = fitted["adjustment"]
         if not math.isfinite(offset):
             raise SystemExit("Calibration did not produce a finite adjustment.")
         metrics_row.update(calibration_rows=fitted["calibration_rows"], offset=offset)
-        contract.update(calibration="median residual", offset=offset)
+        recipe.update(calibration="median residual", offset=offset)
         output = f"prediction + ({offset})::DOUBLE AS prediction"
-    artifact = f"""-- {json.dumps(contract)}
+    artifact = f"""-- {json.dumps(recipe)}
 WITH prepared AS (
   SELECT CASE WHEN {key} IS NULL OR count(*) OVER (PARTITION BY {key}) > 1
               THEN error('Each incoming ID must be unique and non-null') ELSE {key} END AS id,
@@ -185,11 +262,14 @@ WITH prepared AS (
 )
 SELECT id, {output} FROM scored;
 """
-    report = dict(**versions, **metrics_row, stage="validation" if a.pilot else "test",
+    report = dict(**versions, **settings, **metrics_row, contract=contract,
+                  stage="validation" if a.pilot else "test",
                   trees=fitted["trees"], sql_bytes=len(artifact.encode()))
     if a.positive:
         report["threshold"] = a.threshold
     if a.pilot:
+        if snapshot_state(a.csv) != before:
+            raise SystemExit("The CSV changed during the pilot. Use a fixed snapshot and retry.")
         return report
 
     # Recreate only the raw scoring interface in a second process. Never LOAD here.
@@ -198,7 +278,7 @@ SELECT id, {output} FROM scored;
 CREATE TEMP TABLE incoming AS
 SELECT id AS {ident(a.id)}, {', '.join(f'{col} AS {name}' for col, name in pairs)}
 FROM assessment ORDER BY id;
-DROP TABLE assessment; DROP TABLE training; DROP TABLE parts; DROP TABLE observations;
+DROP TABLE assessment; DROP TABLE training; DROP TABLE parts; DROP TABLE observations; DROP VIEW csv_input;
 SET enable_external_access=false;
 SET autoload_known_extensions=false;
 SELECT version() AS engine, count(*) > 0 AS loaded
@@ -219,9 +299,12 @@ FROM duckdb_functions() WHERE function_name='duckboost_train_raw';
         if a.positive and result["predicted_positive"] != (reference >= a.threshold):
             raise SystemExit("Exported decision differs from native prediction.")
         error = max(error, abs(prediction - reference))
+    if snapshot_state(a.csv) != before:
+        raise SystemExit("The CSV changed during export. Use a fixed snapshot and retry.")
     with a.output.open("xb") as file:
         file.write(artifact.encode())
-    report.update(checked_rows=len(actual), max_abs_error=error, verifier=verifier)
+    report.update(checked_rows=len(actual), max_abs_error=error, verifier=verifier,
+                  pilot_checked=bool(a.pilot_report))
     return report
 
 

@@ -1,6 +1,7 @@
 """Fit and verify real scoring files. Optional arguments: training CLI, stock CLI."""
 
 import csv
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -60,9 +61,49 @@ def export(path, task, rows):
 with TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     result, mass = export(tmp / "mass.sql", MASS, 274)
-    assert result["excluded_targets"] == 2 and 0 < result["model_mae"] < result["baseline_mae"]
+    assert not result["pilot_checked"] and result["excluded_targets"] == 2
+    assert 0 < result["model_mae"] < result["baseline_mae"]
     fit(*MASS, "--output", tmp / "mass.sql", fail="already exists")
     assert (tmp / "mass.sql").read_text() == mass
+
+    # The same physical headers and bytes must give the same results under Hive-style paths.
+    birds = PENGUINS[0].read_bytes()
+    hive = tmp / "body_mass_g=3000" / "sex=none" / "birds.csv"
+    hive.parent.mkdir(parents=True)
+    hive.write_bytes(birds)
+    trial = fit(*MASS, "--pilot")
+    contract = trial["contract"]
+    assert contract["csv_sha256"] == sha256(birds).hexdigest()
+    assert contract["headers"] == birds.decode().splitlines()[0].split(",")
+    assert contract["cleaning"]["missing"] == ["", "NA"]
+    assert contract["split"]["validation"] == 4 and contract["split"]["test"] == 5
+    assert contract["csv_sha256"] not in mass and str(PENGUINS[0]) not in json.dumps(trial)
+    report = tmp / "pilot.json"
+    report.write_text(json.dumps(trial))
+    validated = [hive, *MASS[1:], "--pilot-report", report]
+    moved, _ = export(tmp / "moved.sql", validated, 274)
+    assert moved["pilot_checked"] and moved["excluded_targets"] == result["excluded_targets"]
+    assert math.isclose(moved["model_mae"], result["model_mae"])
+    # An unselected field changes without affecting row counts, selected values or file size.
+    hive.write_bytes(birds.replace(b"2007", b"2008", 1))
+    reject = tmp / "rejected.sql"
+    fit(*validated, "--output", reject, fail="No matching validation fit")
+    hive.write_bytes(birds)
+    fit(*validated, "--id", "bird_id", "--output", reject, fail="No matching validation fit")
+    fit(*validated, "--max-depth", "4", "--output", reject, fail="No matching validation fit")
+    report.write_text(json.dumps(dict(trial, train_rows=0)))
+    fit(*validated, "--output", reject, fail="No matching validation fit")
+    report.write_text(json.dumps(result))
+    fit(*validated, "--output", reject, fail="No matching validation fit")
+    assert not reject.exists()
+
+    # DuckDB's virtual filename must be invisible, but a physical header remains valid.
+    filename = [hive, *MASS[1:-2], "filename", "sex"]
+    fit(*filename, "--output", reject, fail="filename")
+    assert not reject.exists()
+    hive.write_bytes(birds.replace(b"island,", b"filename,", 1))
+    real, physical_sql = export(tmp / "physical.sql", filename, 274)
+    assert math.isclose(real["model_mae"], result["model_mae"]) and str(hive) not in physical_sql
 
     # Score successive batches in fresh sessions with no access to the target or the fit.
     clean = score(mass, """SELECT 1 AS id, 'male' AS sex, 'Dream' AS island,
@@ -81,11 +122,21 @@ with TemporaryDirectory() as tmp:
 
     pilot = fit(*MASS, "--calibrate", "--pilot")
     assert (pilot["train_rows"], pilot["calibration_rows"], pilot["eval_rows"]) == (138, 68, 68)
-    calibrated, sql = export(tmp / "calibrated.sql", [*MASS, "--calibrate"], 206)
+    report.write_text(json.dumps(pilot))
+    fit(*MASS, "--pilot-report", report, "--output", reject, fail="No matching validation fit")
+    calibrated, sql = export(tmp / "calibrated.sql", [*MASS, "--calibrate", "--pilot-report", report], 206)
     assert calibrated["calibration_rows"] == 68 and math.isfinite(calibrated["offset"])
     assert str(calibrated["offset"]) in sql and calibrated["offset"] != pilot["offset"]
 
-    binary, sql = export(tmp / "event.sql", BINARY, 276)
+    # A tune.py array can be used directly. Match the chosen candidate and threshold.
+    search = run(sys.executable, PLUGIN / "skills/duckboost-tune/scripts/tune.py", *BINARY,
+                 "--duckdb", CLI, "--plan", "balanced")
+    report.write_text(json.dumps(search))
+    checked = [*BINARY, "--pilot-report", report]
+    fit(*checked, "--threshold", "0.5", "--output", reject, fail="No matching validation fit")
+    assert not reject.exists()
+    binary, sql = export(tmp / "event.sql", checked, 276)
+    assert binary["pilot_checked"] and binary["contract"]["id"] == 'tag "ID"'
     assert binary["actual_positive"] == 24 and 0 < binary["model_brier"] < binary["baseline_brier"]
     assert binary["threshold"] == 0.4
     fresh = score(sql, '''SELECT * FROM (VALUES ('a', 36, 18, 180), ('b', 50, 15, 220))

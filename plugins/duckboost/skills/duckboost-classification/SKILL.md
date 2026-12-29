@@ -38,7 +38,7 @@ WITH birds AS (
          struct_pack(bill_length_mm := bill_length_mm::DOUBLE,
                      bill_depth_mm := bill_depth_mm::DOUBLE,
                      flipper_length_mm := flipper_length_mm::DOUBLE) AS features
-  FROM read_csv('data/penguins.csv', nullstr='NA')
+  FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 )
 SELECT *, ntile(5) OVER (PARTITION BY y ORDER BY hash(id, 42::BIGINT), id) AS fold
 FROM birds WHERE y IS NOT NULL;
@@ -84,7 +84,7 @@ WITH birds AS (
   SELECT row_number() OVER () AS id,
          duckboost_integer(species, ['Adelie','Chinstrap','Gentoo']) - 1 AS label,
          [bill_length_mm, bill_depth_mm, flipper_length_mm] AS features
-  FROM read_csv('data/penguins.csv', nullstr='NA')
+  FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 ), parts AS (
   SELECT *, ntile(5) OVER (PARTITION BY label ORDER BY hash(id, 42::BIGINT), id) AS fold
   FROM birds WHERE label IS NOT NULL

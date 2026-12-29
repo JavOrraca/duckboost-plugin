@@ -17,7 +17,7 @@ Offer “Would you like a preview on a sample of your data before you decide?”
 
 Follow duckboost-prepare. Verify DuckDB 2.0.1 and duckboost with duckboost-setup. Keep a fixed local snapshot and the same split, features, metric, threshold, preprocessing and model seed for every candidate. Never send rows to an external service. If you cannot run the pilot, give runnable instructions and label all numbers as examples.
 
-For independent rows in a clean CSV, run from the plugin root with Python 3.10+ and the DuckDB CLI. In a standalone skill upload use `scripts/tune.py` from its folder. Substitute the authorized file and approved fields. Read duckboost-export for the input contract. The helper reads the CSV once per candidate, with a seeded sample of up to 2,000 training and 1,000 validation rows per fit. Sampling limits fitting work, not file scanning. For large files, prepare a smaller, reproducible local snapshot **within** the development rows first and preserve the original test assignment.
+For independent rows in a clean CSV, run from the plugin root with Python 3.10+ and the DuckDB CLI. In a standalone skill upload use `scripts/tune.py` from its folder. Substitute the authorized file and approved fields. Read duckboost-export for the input contract. The helper scans the CSV and checks a local file fingerprint for each candidate. It fits on a seeded sample of up to 2,000 training and 1,000 validation rows per fit. Keep the same snapshot for tuning and final export. For a smaller development-only sample, use custom SQL that preserves the original test assignment.
 
 ```sh
 python3 skills/duckboost-tune/scripts/tune.py data/penguins.csv \
@@ -28,6 +28,8 @@ python3 skills/duckboost-tune/scripts/tune.py data/penguins.csv \
 For binary classification use `--target species --positive Gentoo` with the same three numeric inputs and omit `--categorical island sex`. Replace `preview` with the agreed `quick`, `balanced` or `thorough` plan. The helper returns JSON and never writes a model or reports test scores. Keep the original file order. Like the export helper, it uses the first three of five shuffled folds for fitting, the fourth for validation and reserves the fifth for testing.
 
 For optional regression bias correction, decide **before** previewing and use `--calibrate` on every call including the final export. Fold 3 then stays separate for estimating a median residual adjustment. Compare candidates on fold 4 as usual.
+
+For a custom incoming key, pass the same `--id bird_tag` to both helpers so the measured SQL includes that key. With permission, redirect the agreed plan's JSON to a new private file with `> pilot.json`. Pass `--pilot-report pilot.json` to `workflow.py` at export. It checks that the CSV fingerprint, headers, cleaning, split counts, versions, threshold and chosen settings match a validation run before the final fit. Keep reports local because they include field names and the positive label.
 
 **Show a compact table.** Include settings, actual trees, UTF-8 bytes of the complete scoring SQL, training and validation counts, baseline and validation error. Explain mean absolute error (MAE) as the average miss in grams, or Brier score as the average squared gap between a probability and the 0/1 outcome. Lower is better for both. For binary predictions include misses and false alarms at the same threshold. Ask how much each mistake costs before adjusting that threshold on validation data.
 
@@ -47,7 +49,7 @@ WITH source AS (
                      bill_depth_mm := bill_depth_mm::DOUBLE,
                      flipper_length_mm := flipper_length_mm::DOUBLE,
                      island := island, sex := sex) AS features
-  FROM read_csv('data/penguins.csv', nullstr = 'NA')
+  FROM read_csv('data/penguins.csv', nullstr = 'NA', hive_partitioning=false)
 ), folds AS (
   SELECT *, ntile(5) OVER (ORDER BY hash(id, 42::BIGINT), id) AS fold
   FROM source WHERE isfinite(mass)

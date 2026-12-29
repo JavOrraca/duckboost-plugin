@@ -1,98 +1,116 @@
 ---
 name: duckboost-classification
-description: Predict a yes/no event or one of several labels with duckboost in DuckDB. Use for binary and multiclass training, probabilities, class imbalance, thresholds, confusion counts and held-out evaluation.
+description: Predict yes/no outcomes or multiple labels in DuckDB with duckboost. Use for class probabilities, imbalance, alert thresholds, missed cases, false alarms and confusion counts.
 ---
 
 # Predict a category
 
-Define the decision, label and prediction time. Ask which error costs more
-if the action is unclear. Use the user's DuckDB 2.0.1 connection and check
-setup if duckboost is missing. Inspect only authorized data. Keep raw rows
-local and report aggregate counts.
+Ask which decision follows a prediction, when it is made and which mistake
+costs more. For two classes, agree on the event called positive. Work
+locally on authorized data in DuckDB 2.0.1.
 
-- Check types, missing labels, class frequencies and repeated entities.
-  Use observed labels only. Exclude IDs, outcomes and post-decision values
-  from features. Preserve the mapping from real labels to integers.
-- For independent rows, stratify on the label. Hold out whole customers or
-  later dates where appropriate. Fit encoders on training rows only. Check
-  each split for missing classes. If examples are too scarce, say so.
-- For a binary event, 1 is the positive class. `duckboost_predict` gives
-  its probability. `duckboost_predict_proba` returns `[1-p, p]`. Select a
-  threshold on validation rows, then freeze it before looking at test outcomes.
+- Inspect label counts, missing labels and repeated entities. Preserve the
+  real labels and their integer mapping. Exclude identifiers, answer
+  proxies and values only known after the decision.
+- Keep customers together for new-customer predictions and use later dates
+  for forecasting. For independent observations, split within each class
+  to preserve its share. Check every split for rare or absent classes.
+  Fit preprocessing on the training rows of each fold only.
 
-## Compare two alert policies
+## Is this a Gentoo penguin?
 
-In this simulated example, distance is known at dispatch. Only completed
-trips reveal the late flag. The example assumes missing a late trip costs
-three times as much as a false alarm. Replace that assumption for real use.
+Run each example in a fresh session from the plugin root or standalone
+skill folder containing `data/penguins.csv`. Otherwise use its absolute
+path. The row number identifies file order. Groups 1–3 train the model,
+group 4 validates it and group 5 stays untouched.
+
+A positive is a Gentoo. For this exercise, missing one costs three times as
+much as a false alarm. Compare two cutoffs with a simple policy that uses
+the training event rate for every bird. Under these costs, flagging everyone
+is cheaper than flagging nobody when that rate exceeds 25%.
 
 ```sql
 LOAD duckboost;
-CREATE TEMP TABLE routes AS
-SELECT i AS id, (i % 37)::DOUBLE AS km,
-       (i % 37 + i % 17 > 36)::DOUBLE AS late
-FROM range(600) t(i);
-
+SET preserve_insertion_order=true;
 CREATE TEMP TABLE parts AS
-FROM duckboost_initial_validation_split(
-  'routes', prop := [0.6, 0.2], strata := late, seed := 7
-);
-SELECT split, late, count(*) AS n FROM parts GROUP BY ALL ORDER BY 1, 2;
+WITH birds AS (
+  SELECT row_number() OVER () AS id, (species = 'Gentoo')::DOUBLE AS y,
+         struct_pack(bill_length_mm := bill_length_mm::DOUBLE,
+                     bill_depth_mm := bill_depth_mm::DOUBLE,
+                     flipper_length_mm := flipper_length_mm::DOUBLE) AS features
+  FROM read_csv('data/penguins.csv', nullstr='NA')
+)
+SELECT *, ntile(5) OVER (PARTITION BY y ORDER BY hash(id, 42::BIGINT), id) AS fold
+FROM birds WHERE y IS NOT NULL;
 
-CREATE TEMP TABLE fit AS
-SELECT (3 * countif(late = 1) > countif(late = 0))::INT AS constant_alert,
-       duckboost_train(late, [km],
-  MAP {'task':'binary', 'n_estimators':'25', 'seed':'7'}) AS model
-FROM parts WHERE split = 'train';
+SELECT fold, count(*) AS birds, sum(y) AS positives
+FROM parts GROUP BY fold ORDER BY fold;
 
-CREATE TEMP TABLE scores AS
-SELECT split, late, constant_alert, duckboost_predict(model, [km]) AS p
-FROM parts CROSS JOIN fit WHERE split IN ('validation', 'test');
-
-CREATE TEMP TABLE policy AS
-SELECT cutoff, sum(CASE WHEN late = 1 AND p < cutoff THEN 3
-                        WHEN late = 0 AND p >= cutoff THEN 1 ELSE 0 END) AS cost
-FROM scores CROSS JOIN (VALUES (0.25), (0.5)) t(cutoff)
-WHERE split = 'validation' GROUP BY cutoff ORDER BY cost, cutoff LIMIT 1;
-
-SELECT cutoff, count(*) AS test_rows, countif(late = 1) AS actual_late,
-       countif(late = 1 AND p < cutoff) AS missed,
-       countif(late = 0 AND p >= cutoff) AS false_alarms,
-       sum(if(late = 1, 3, 1) * (late <> constant_alert)::INT) AS baseline_cost,
-       sum(if(late = 1, 3, 1) * (late <> (p >= cutoff)::INT)::INT) AS model_cost
-FROM scores CROSS JOIN policy WHERE split = 'test' GROUP BY cutoff;
+WITH fit AS (
+  SELECT avg(y) AS rate, duckboost_train_raw(y, features, MAP {
+    'task':'binary', 'numeric_imputation':'median', 'n_estimators':'30',
+    'max_depth':'3', 'learning_rate':'0.1', 'seed':'42'
+  }) AS model FROM parts WHERE fold <= 3
+), scored AS (
+  SELECT y, rate, duckboost_predict_raw(model, features) AS p
+  FROM parts CROSS JOIN fit WHERE fold = 4
+)
+SELECT cutoff, count(*) AS validation_rows,
+       countif(y = 1 AND p < cutoff) AS missed,
+       countif(y = 0 AND p >= cutoff) AS false_alarms,
+       sum(if(y = 1, 3, 1) * (y <> (rate >= 0.25)::INT)::INT) AS baseline_cost,
+       3 * missed + false_alarms AS model_cost,
+       round(avg((y-rate)^2),3) AS baseline_brier,
+       round(avg((y-p)^2),3) AS model_brier
+FROM scored CROSS JOIN (VALUES (0.25), (0.5)) t(cutoff)
+GROUP BY cutoff ORDER BY model_cost, cutoff;
 ```
 
-Explain the trade-off. The baseline chooses between flagging everyone
-and flagging nobody using only training costs. Use `logloss`
-or `brier_score` for probabilities, `roc_auc_ovr` for ranking when all
-classes occur. The built-in binary `accuracy` uses 0.5, so count outcomes
-explicitly for other thresholds. Class weights can change probability quality.
+The score is a probability of class 1. Count errors at the chosen cutoff.
+Lower Brier scores mean smaller squared probability errors. Compare with
+the baseline and report ties. Even a perfect count on 69 validation birds
+cannot guarantee perfect performance on new birds.
 
-## More than two classes
+## Which of three species?
 
-Encode K labels as 0 through K−1. In a fresh session, this example compares
-the predicted category with the actual category, including counts of errors.
+Encode Adelie, Chinstrap and Gentoo as 0, 1 and 2. Count the mistakes
+between species and compare with always guessing the most common training
+species. Run this as a separate example.
 
 ```sql
 LOAD duckboost;
-CREATE TEMP TABLE items AS
-SELECT i AS id, (i % 30)::DOUBLE AS size_cm,
-       ((i % 30 + i % 7) // 12)::DOUBLE AS label
-FROM range(300) t(i);
-WITH parts AS (
-  FROM duckboost_initial_split('items', strata := label, seed := 7)
+SET preserve_insertion_order=true;
+WITH birds AS (
+  SELECT row_number() OVER () AS id,
+         duckboost_integer(species, ['Adelie','Chinstrap','Gentoo']) - 1 AS label,
+         [bill_length_mm, bill_depth_mm, flipper_length_mm] AS features
+  FROM read_csv('data/penguins.csv', nullstr='NA')
+), parts AS (
+  SELECT *, ntile(5) OVER (PARTITION BY label ORDER BY hash(id, 42::BIGINT), id) AS fold
+  FROM birds WHERE label IS NOT NULL
 ), fit AS (
-  SELECT duckboost_train(label, [size_cm],
-    MAP {'task':'multiclass', 'n_classes':'3'}) AS model
-  FROM parts WHERE split = 'train'
+  SELECT mode(label) AS guess, duckboost_train(label, features,
+    MAP {'task':'multiclass', 'n_classes':'3', 'n_estimators':'30', 'seed':'42'}) AS model
+  FROM parts WHERE fold <= 3
 )
-SELECT label, duckboost_predict(model, [size_cm]) AS predicted, count(*) AS n
-FROM parts CROSS JOIN fit WHERE split = 'test'
-GROUP BY ALL ORDER BY label, predicted;
+SELECT label, guess, duckboost_predict(model, features) AS predicted, count(*) AS n
+FROM parts CROSS JOIN fit WHERE fold = 4 GROUP BY ALL ORDER BY label, predicted;
 ```
 
-The prediction is the most likely class index. `duckboost_predict_proba`
-returns one probability per class. DuckDB LIST positions start at 1, so use
-`[k + 1]` for class k. Report per-class recall and common confusions in the
-original labels, split sizes, assumptions, versions and reproducible SQL.
+The prediction is the most likely class. For positional models,
+`duckboost_predict_proba` gives one probability per class. DuckDB lists
+start at 1, so class k uses position k + 1. Describe each class by name
+and report how many true members were caught. Overall accuracy can hide
+poor results for rare classes.
+
+## Before the final test
+
+Offer a small tuning preview on training data only and wait for consent.
+Use `duckboost-tune` if available. Ask the person to choose **Quick**
+(keep current settings), **Balanced** (six combinations) or **Thorough**
+(18 with extra validation if feasible). Wait for their choice. For a demo
+that only needs validation, stop here.
+
+Pick settings and any cutoff using validation costs. Freeze both and
+refit the chosen model and baseline on groups 1–4. Evaluate group 5 once.
+Report counts, error costs, class mapping, limitations, versions and SQL.

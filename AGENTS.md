@@ -10,6 +10,23 @@ the release notes. Keep published versions immutable.
 Every plugin release must have a matching Git tag, a GitHub Release and
 both installable archives in `dist/`.
 
+## Keep the examples consistent
+
+- The six skills share one physical copy of `plugins/duckboost/data/penguins.csv`.
+  Compare it byte for byte with `data/penguins.csv` in the matching duckboost
+  checkout. Keep the attribution with the data. Run each fenced SQL example
+  in a fresh session from `plugins/duckboost/`.
+- Preserve the same rows, feature order, preprocessing, seed and folds across
+  the regression or binary example, tuning helper and final export. Ask
+  before the preview and get a Quick, Balanced or Thorough choice before
+  testing. Select settings on validation data and score the test set once.
+  For regression with `--calibrate`, reserve fold 3 for the median residual
+  adjustment throughout, including the pilot and final fit.
+- Update the matching website instructions and app downloads in the
+  duckboost repository. Include the CSV and its attribution in standalone
+  skills, as well as every script the skill needs. The marketplace archives
+  have a different directory structure from individual skill uploads.
+
 ## Prepare a release
 
 1. Set the duckboost entry's `version` in both marketplace configurations,
@@ -25,11 +42,12 @@ both installable archives in `dist/`.
 3. Run `python3 scripts/package.py`. Commit both `dist/duckboost-plugin-X.Y.Z.zip`
    and `dist/duckboost-plugin-X.Y.Z.tar.gz` with the source changes. Keep the
    current pair in `dist/` and preserve older archives on their GitHub Releases.
-4. Run `python3 scripts/package.py --check --tag vX.Y.Z` and
-   `python3 tests/check_skills.py` with DuckDB 2.0.1 and duckboost installed.
-   Test any supported fallback builds as well. Extract both files into
-   clean directories. Check both clients can install the extracted
-   marketplace and see all four skills.
+4. Run `python3 scripts/package.py --check --tag vX.Y.Z`. With Python 3.10+,
+   DuckDB 2.0.1 and duckboost installed, run `python3 tests/check_skills.py`,
+   `python3 tests/check_tuning.py` and `python3 tests/check_workflow.py`.
+   Test supported fallback builds as well. Extract each archive into a
+   clean directory. Check both clients can install the marketplace and
+   find all six skills, the data and the tuning and export helpers.
 
 ## Publish and verify
 

@@ -1,7 +1,7 @@
 {
   "name": "duckboost",
-  "version": "0.2.0",
-  "description": "Set up duckboost, train regression and classification models, and evaluate predictions in DuckDB.",
+  "version": "0.2.1",
+  "description": "Prepare data, train and tune duckboost models in DuckDB, and export predictions as reusable SQL.",
   "author": {
     "name": "Javier Orraca-Deatcu"
   },
@@ -13,11 +13,11 @@
     "displayName": "duckboost",
     "logo": "./assets/icon.png",
     "brandColor": "#093F3B",
-    "shortDescription": "Train and evaluate prediction models in DuckDB",
+    "shortDescription": "Prepare data and build prediction models in DuckDB",
     "defaultPrompt": [
       "Check whether I can use duckboost in my DuckDB session.",
-      "Use duckboost to predict delivery times and explain the typical error.",
-      "Help me predict which orders will arrive late with duckboost."
+      "Use the bundled penguins to predict body mass. How far off are the estimates in grams?",
+      "Can duckboost identify Gentoo penguins from bill and flipper measurements?"
     ]
   }
 }

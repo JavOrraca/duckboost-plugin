@@ -1,7 +1,7 @@
 {
   "name": "duckboost",
-  "version": "0.2.0",
-  "description": "Set up duckboost, train regression and classification models, and evaluate predictions in DuckDB.",
+  "version": "0.2.1",
+  "description": "Prepare data, train and tune duckboost models in DuckDB, and export predictions as reusable SQL.",
   "author": {
     "name": "Javier Orraca-Deatcu"
   },

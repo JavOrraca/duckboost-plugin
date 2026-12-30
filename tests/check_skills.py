@@ -3,6 +3,7 @@
 from itertools import product
 import json
 from pathlib import Path
+from runpy import run_path
 import re
 import subprocess
 import sys
@@ -42,6 +43,12 @@ def examples(name, source=None):
         blocks = [re.sub(r"read_csv\('data/penguins.csv'[^)]*\)", source, sql) for sql in blocks]
     return [run(sql) for sql in blocks]
 
+
+valid_version = run_path(str(ROOT / "scripts/package.py"))["valid_version"]
+for value in ("0.2.2", "0.2.2.1", "1.10.0.12"):
+    assert valid_version(value), value
+for value in (None, "0.2", "0.2.02", "0.2.2.0", "0.2.2.01", "0.2.2.1.1", "0.2.2.rc1", "v0.2.2.1"):
+    assert not valid_version(value), value
 
 codex = manifest(".agents/plugins/marketplace.json")
 claude = manifest(".claude-plugin/marketplace.json")

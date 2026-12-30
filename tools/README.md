@@ -5,7 +5,7 @@ checks an export against a saved report. The installed skills work directly
 in DuckDB SQL. For tuning in the DuckDB CLI, see the
 [SQL walkthrough](https://javorraca.github.io/duckboost/vignettes/tuning.html).
 
-These tools moved out of the plugin in 0.2.3. Run them from the repository
+These tools moved out of the plugin in 0.2.2.1. Run them from the repository
 root with Python 3.10+ and the DuckDB 2.0.1 CLI with duckboost installed.
 The examples below use the training CSV from the plugin. Replace the path
 and columns with your own authorized inputs as needed.

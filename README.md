@@ -55,12 +55,15 @@ Start a new session in your project after installation.
 
 ### Local or pinned installation
 
-Download **duckboost-plugin 0.2.3** as a [ZIP](dist/duckboost-plugin-0.2.3.zip)
-or [tarball](dist/duckboost-plugin-0.2.3.tar.gz). These are complete
+The first three version numbers track the duckboost extension. A fourth
+number identifies a plugin-only revision.
+
+Download **duckboost-plugin 0.2.2.1** as a [ZIP](dist/duckboost-plugin-0.2.2.1.zip)
+or [tarball](dist/duckboost-plugin-0.2.2.1.tar.gz). These are complete
 marketplaces for Codex and Claude Code. Extract one, keep hidden directories
 and replace `JavOrraca/duckboost-plugin` above with the absolute path to the
-extracted `duckboost-plugin-0.2.3` directory. See the
-[release notes](releases/0.2.3.md) and
+extracted `duckboost-plugin-0.2.2.1` directory. See the
+[release notes](releases/0.2.2.1.md) and
 [previous downloads](https://github.com/JavOrraca/duckboost-plugin/releases).
 
 Other agents can read any `SKILL.md` linked below. In a plugin or checkout,

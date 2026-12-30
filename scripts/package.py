@@ -15,6 +15,13 @@ MARKETS = [".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"
 PLUGIN = "plugins/duckboost"
 
 
+def valid_version(value):
+    """An extension version, optionally followed by a positive plugin revision."""
+    component = r"(?:0|[1-9][0-9]*)"
+    pattern = r"\.".join([component] * 3) + r"(?:\.[1-9][0-9]*)?"
+    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+
+
 def version():
     versions = {}
     for path in MARKETS:
@@ -25,9 +32,8 @@ def version():
         path = f"{PLUGIN}/.{client}-plugin/plugin.json"
         versions[path] = json.loads((ROOT / path).read_text(encoding="utf-8"))["version"]
     value = versions[MARKETS[0]]
-    component = r"(?:0|[1-9][0-9]*)"
-    if len(set(versions.values())) != 1 or not re.fullmatch(r"\.".join([component] * 3), value):
-        raise SystemExit(f"Expected one X.Y.Z version across both marketplaces and manifests. Found {versions}")
+    if not valid_version(value) or any(v != value for v in versions.values()):
+        raise SystemExit(f"Expected matching X.Y.Z or X.Y.Z.N versions in marketplaces and manifests. Found {versions}")
     return value
 
 

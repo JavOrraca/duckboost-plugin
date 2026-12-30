@@ -39,6 +39,10 @@ def package(check, tag):
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "--", *MARKETS, "LICENSE", PLUGIN], cwd=ROOT
     ).decode().split("\0")
+    # Everything tracked inside the plugin is also available to marketplace clients.
+    for path in paths:
+        if path.startswith(f"{PLUGIN}/") and Path(path).suffix not in {".json", ".md", ".png", ".csv", ".sql"}:
+            raise SystemExit(f"Unexpected plugin file {path}. Keep optional scripts in tools/.")
     files = {f"{name}/{path}": (ROOT / path).read_bytes() for path in paths if path}
     files[f"{name}/README.md"] = (ROOT / "releases" / f"{release}.md").read_bytes()
     # Claude looks inside the plugin when the extracted directory has no Git root.

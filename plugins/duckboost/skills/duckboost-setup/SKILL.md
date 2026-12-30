@@ -7,8 +7,8 @@ description: Check, install or troubleshoot duckboost in the user's DuckDB sessi
 
 Start in the app, notebook or terminal the person will actually use. Installing
 a skill gives the agent instructions. Running SQL still needs a DuckDB client
-and permission to use it. For a status request, inspect first. Only install or
-update software when requested.
+and permission to use it. The six skills use SQL in DuckDB. For a status
+request, inspect first. Only install or update software when requested.
 
 ## Inspect the connection
 
@@ -20,9 +20,8 @@ FROM duckdb_extensions() WHERE extension_name = 'duckboost';
 ```
 
 - Target **DuckDB 2.0.1 LTS**. A 1.x process cannot load this build. If asked
-  to install DuckDB, use the project's environment manager. In a fresh Python
-  environment, use `python -m pip install "duckdb==2.0.1"` for Python or
-  `python -m pip install "duckdb-cli==2.0.1"` for the CLI. Check the engine
+  to install DuckDB, follow the [CLI instructions](https://duckdb.org/docs/stable/clients/cli/overview)
+  for the user's platform and select the matching release. Check the engine
   in the actual session again.
 - No row may mean absent. For an authorized install on a
   [supported platform](https://duckdb.org/community_extensions/extensions/duckboost),
@@ -65,11 +64,11 @@ require custom builds. CatBoost is import only. Source builds may show a hash.
 If listed, `SELECT duckboost_agent_guide();` gives the offline guide in
 duckboost 0.2.0 and later. CLI agent mode clips long cells. For the full text run
 `duckdb -bail -list -noheader -c 'LOAD duckboost; SELECT duckboost_agent_guide();'`.
-In DuckDB Python 2.0.1 use `con.sql("SELECT duckboost_agent_guide()").fetchall()[0][0]`.
-Consume `con.execute(...)` results before another query. With 0.1.1, use the
+Earlier embedded guides can mention optional scripts. Use the SQL in
+these skills directly. With 0.1.1, use the
 [hosted guide](https://javorraca.github.io/duckboost/AGENTS.md) or local skills.
 
 For failures, check the extension build, platform, network, permissions and
 session. Redact credentials in errors. If the environment cannot load
-extensions, give a runnable script for a compatible local client and say
+extensions, give runnable SQL for a compatible local client and say
 which checks remain unverified.

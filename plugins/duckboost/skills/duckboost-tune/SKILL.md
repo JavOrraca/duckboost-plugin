@@ -1,88 +1,144 @@
 ---
 name: duckboost-tune
-description: Offer a quick fit or an optional hyperparameter search for duckboost regression and classification. Compare validation error, actual trees and scoring SQL size on a small sample of the user's own data before the final fit.
+description: Tune duckboost regression or classification in DuckDB SQL. Compare a user-defined grid of tree counts, depths and learning rates by validation error, actual trees and scoring SQL bytes before the final fit.
 ---
 
-# Is a bigger model worth it?
+# Choose how much to tune
 
-Ask what a useful improvement would be in the user's units. Explain that more trees or deeper trees can fit more detail and produce longer SQL. A lower learning rate makes each tree change the answer less. Show these choices in everyday language before spending the user's time.
+Ask what one row represents, when the prediction is needed and what improvement
+would matter in the user's units. Confirm the DuckDB 2.0.1 session, installed
+duckboost extension, authorized data and available time. Work locally. If
+you cannot run the SQL, give it to the user and label results as unverified.
 
-- **Quick** keeps the initial settings (30 trees, depth 3, learning rate 0.1). Skip the search if requested.
-- **Balanced** compares six combinations of 30, 60 or 100 trees and depth 2 or 3 at 0.1.
-- **Thorough** compares eighteen combinations, adding depth 4 and the slower rate 0.05. Suggest it only if a plausible improvement is worth the extra fits.
+Ask before running a preview. Offer to keep the initial settings, try a small
+comparison or use a custom grid. Explain the cost and agree on the values.
+A grid trains one model per combination. For example, three tree counts,
+two depths and two rates give 12 fits. These choices are editable.
 
-Offer “Would you like a preview on a sample of your data before you decide?” Show the three representative fits as a preview, never as winners of those searches. Get a choice before a larger run. Stop if there's no meaningful validation sample.
+- `n_estimators` sets the number of boosting rounds. Try more rounds for
+  slower learning rates.
+- `max_depth` limits the questions along a tree path. Deeper trees can
+  learn more detail, overfit and make scoring SQL longer.
+- `learning_rate` sets the size of each correction. A rate of 0.01 takes
+  smaller steps than 0.1 and may need many more trees.
 
-## Measure on their data
+## Protect the comparison
 
-Follow duckboost-prepare. Verify DuckDB 2.0.1 and duckboost with duckboost-setup. Keep a fixed local snapshot and the same split, features, metric, threshold, preprocessing and model seed for every candidate. Never send rows to an external service. If you cannot run the pilot, give runnable instructions and label all numbers as examples.
+Keep one local snapshot and the original row order. Check units, missing
+markers, invalid numbers and label counts before fitting. Exclude IDs and
+information only known later. Reserve the test rows before any comparisons.
+Use group or time boundaries for repeated entities or future predictions.
+Stop if there are too few validation rows or any required classes are absent.
 
-For independent rows in a clean CSV, run from the plugin root with Python 3.10+ and the DuckDB CLI. In a standalone skill upload use `scripts/tune.py` from its folder. Substitute the authorized file and approved fields. Read duckboost-export for the input contract. The helper scans the CSV and checks a local file fingerprint for each candidate. It fits on a seeded sample of up to 2,000 training and 1,000 validation rows per fit. Keep the same snapshot for tuning and final export. For a smaller development-only sample, use custom SQL that preserves the original test assignment.
+Keep the split, seed, features, cleaning, evaluation metric and decision
+rule fixed across candidates. Learn medians and category levels separately
+on each training fold. For a large table, sample training rows once and
+reuse the same validation rows for every fit. Keep the validation list
+small enough to fit in memory. Native training also buffers rows.
+Batch large grids to limit memory. A pilot only estimates full-fit results.
 
-```sh
-python3 skills/duckboost-tune/scripts/tune.py data/penguins.csv \
-  --target body_mass_g --numeric bill_length_mm bill_depth_mm flipper_length_mm \
-  --categorical island sex --plan preview
-```
+## Compare settings in the DuckDB CLI
 
-For binary classification use `--target species --positive Gentoo` with the same three numeric inputs and omit `--categorical island sex`. Replace `preview` with the agreed `quick`, `balanced` or `thorough` plan. The helper returns JSON and never writes a model or reports test scores. Keep the original file order. Like the export helper, it uses the first three of five shuffled folds for fitting, the fourth for validation and reserves the fifth for testing.
+For the Palmer penguins, estimate mass in grams from three measurements,
+island and sex. Run in a fresh session from the plugin root or standalone
+skill folder containing `data/penguins.csv`. The two missing masses are
+excluded after numbering the birds. Folds 1–3 train, fold 4 validates and
+fold 5 stays untouched.
 
-For optional regression bias correction, decide **before** previewing and use `--calibrate` on every call including the final export. Fold 3 then stays separate for estimating a median residual adjustment. Compare candidates on fold 4 as usual.
-
-For a custom incoming key, pass the same `--id bird_tag` to both helpers so the measured SQL includes that key. With permission, redirect the agreed plan's JSON to a new private file with `> pilot.json`. Pass `--pilot-report pilot.json` to `workflow.py` at export. It checks that the CSV fingerprint, headers, cleaning, split counts, versions, threshold and chosen settings match a validation run before the final fit. Keep reports local because they include field names and the positive label.
-
-**Show a compact table.** Include settings, actual trees, UTF-8 bytes of the complete scoring SQL, training and validation counts, baseline and validation error. Explain mean absolute error (MAE) as the average miss in grams, or Brier score as the average squared gap between a probability and the 0/1 outcome. Lower is better for both. For binary predictions include misses and false alarms at the same threshold. Ask how much each mistake costs before adjusting that threshold on validation data.
-
-For new customers or future dates, use group or time boundaries instead of these random folds. For multiclass use a stratified split, training-only label mapping, log loss and per-class recall. Count actual fitted trees across classes. Use SQL for these cases. For small or noisy improvements repeat on multiple development folds, relearning preprocessing in each fold. Report variation. Prefer the simplest fit within a meaningful margin of the best score and say when the baseline wins.
-
-## SQL-only preview
-
-This example uses all 206 eligible training birds and the same 68 validation birds in each comparison. It measures the raw model's SQL only. The Python helper also includes cleaning and output rules, so its byte counts differ. Run from the plugin directory with the bundled CSV. Change the input and split only after checking what a row means.
+The full example compares 80 models. For a smaller first run replace the
+three lists with `[30, 100]`, `[3]` and `[0.01, 0.1]` for four fits. Use
+distinct positive integers for rounds and depth and positive finite rates.
+Get approval before broadening the search.
 
 ```sql
 LOAD duckboost;
 SET preserve_insertion_order = true;
-CREATE TEMP TABLE development AS
+CREATE TEMP TABLE birds AS
 WITH source AS (
   SELECT row_number() OVER () AS id, body_mass_g::DOUBLE AS mass,
          struct_pack(bill_length_mm := bill_length_mm::DOUBLE,
                      bill_depth_mm := bill_depth_mm::DOUBLE,
                      flipper_length_mm := flipper_length_mm::DOUBLE,
                      island := island, sex := sex) AS features
-  FROM read_csv('data/penguins.csv', nullstr = 'NA', hive_partitioning=false)
-), folds AS (
-  SELECT *, ntile(5) OVER (ORDER BY hash(id, 42::BIGINT), id) AS fold
-  FROM source WHERE isfinite(mass)
+  FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 )
-SELECT * FROM folds WHERE fold < 5;
+SELECT *, ntile(5) OVER (ORDER BY hash(id, 42::BIGINT), id) AS fold
+FROM source WHERE isfinite(mass);
 
-CREATE TEMP TABLE candidates AS
-SELECT plan, rounds, depth, rate, median(mass) AS guess,
+CREATE TEMP TABLE fits AS
+WITH grid AS (
+  SELECT DISTINCT rounds, depth, rate
+  FROM unnest([30, 60, 100, 200, 500]) AS t(rounds)
+  CROSS JOIN unnest([2, 3, 4, 5]) AS d(depth)
+  CROSS JOIN unnest([0.01, 0.03, 0.05, 0.1]) AS r(rate)
+)
+SELECT rounds, depth, rate, count(*) AS train_rows, median(mass) AS guess,
        duckboost_train_raw(mass, features, MAP {
          'task':'regression', 'numeric_imputation':'median', 'seed':'42',
-         'n_estimators':rounds, 'max_depth':depth, 'learning_rate':rate
+         'n_estimators':rounds::VARCHAR, 'max_depth':depth::VARCHAR,
+         'learning_rate':rate::VARCHAR
        }) AS model
-FROM development CROSS JOIN (VALUES
-  ('Initial', '30', '3', '0.1'),
-  ('Balanced', '60', '3', '0.1'),
-  ('Thorough', '100', '4', '0.05')
-) AS plans(plan, rounds, depth, rate)
-WHERE fold <= 3 GROUP BY plan, rounds, depth, rate;
+FROM birds CROSS JOIN grid WHERE fold <= 3
+GROUP BY rounds, depth, rate;
 
-WITH metrics AS (
-  SELECT plan, count(*) AS validation_rows,
-         avg(abs(mass - guess)) AS baseline,
-         avg(abs(mass - duckboost_predict_raw(model, features))) AS error_g
-  FROM candidates CROSS JOIN development WHERE fold = 4 GROUP BY plan
+CREATE TEMP TABLE results AS
+WITH validation AS (
+  SELECT list(struct_pack(mass := mass, features := features)) AS sample
+  FROM birds WHERE fold = 4
 )
-SELECT plan, depth, rate, json_array_length(model, '$.model.trees')::INT AS trees,
+SELECT rounds, depth, rate, train_rows, len(sample) AS validation_rows,
+       list_avg(list_transform(sample, lambda b: abs(b.mass - guess))) AS baseline_mae_g,
+       list_avg(list_transform(sample, lambda b:
+         abs(b.mass - duckboost_predict_raw(model, b.features)))) AS mae_g,
+       json_array_length(model, '$.model.trees') AS trees,
        octet_length(encode(duckboost_to_sql_raw(model, 'incoming',
-         MAP {'keep_columns':'id'}))) AS sql_bytes,
-       validation_rows, round(baseline, 1) AS baseline_mae_g,
-       round(error_g, 1) AS validation_mae_g
-FROM candidates JOIN metrics USING (plan) ORDER BY trees;
+         MAP {'keep_columns':'id'}))) AS sql_bytes
+FROM fits CROSS JOIN validation;
+
+-- Prefer a smaller query within five grams of the lowest validation MAE.
+SET VARIABLE margin_g = 5;
+CREATE TEMP TABLE chosen AS
+SELECT rounds, depth, rate FROM results
+WHERE mae_g <= (SELECT min(mae_g) FROM results) + getvariable('margin_g')
+ORDER BY sql_bytes, mae_g, rounds, depth, rate LIMIT 1;
+
+SELECT rounds, depth, rate, train_rows, validation_rows, trees, sql_bytes,
+       round(baseline_mae_g, 1) AS baseline_mae_g,
+       round(mae_g, 1) AS validation_mae_g,
+       chosen.rounds IS NOT NULL AS selected
+FROM results LEFT JOIN chosen USING (rounds, depth, rate)
+ORDER BY mae_g, sql_bytes, rounds, depth, rate;
 ```
 
-## Finish once
+Show a compact comparison. Include the initial fit, lowest error and
+chosen fit. MAE is the average miss in grams. Compare with always guessing
+the training median. SQL bytes measure the UTF-8 size of the raw scoring
+query, excluding any additional cleaning or decision steps. The example
+allows five extra grams of error to reduce size. Agree on that margin
+before comparing fits or use zero to minimize error. Rank unrounded values.
+If differences are small, repeat on development folds and report variation.
+Say when the baseline wins.
 
-Record the selected settings and rationale. Sampled scores estimate the tradeoff. A full refit can change both accuracy and file size. Refit on the original training and validation rows, compare with the baseline on untouched test rows **once**, and report actual final bytes. Use duckboost-export for this step. Pass the chosen values as `--n-estimators`, `--max-depth` and `--learning-rate`. Never use test results to pick another configuration.
+## Adapt and finish
+
+- **Binary classification.** Use the duckboost-classification split within
+  each label, the same predictors and positive class. Change the task to
+  `binary`, use the training event rate as the guess and compare Brier
+  scores with `avg((y - p)^2)`. Lower is better. Report missed events and
+  false alarms at a common cutoff. Choose the final threshold on validation
+  rows using mistake costs. Replace the grams margin with an appropriate
+  tolerance for the new metric.
+- **Multiclass.** Keep a fixed label mapping, stratify by class and check
+  log loss and recall per class. Count fitted trees across classes.
+- **Regression bias correction.** Decide before the pilot. Reserve fold 3
+  for calibration throughout, fit on 1–2, add each fit's median residual
+  from fold 3 to its predictions and compare corrected errors on 4.
+- **Final test.** Wait for the user's choice. Keep the selected values,
+  split assignments, input definition, seed, versions and any threshold
+  privately with the validation report. Confirm they still match before
+  refitting. Refit on folds 1–4 (excluding any calibration rows), recompute
+  the baseline and any calibration offset, then evaluate once on fold 5.
+  Use duckboost-export to save the complete scoring query when requested.
+  Never choose new settings from the test results.
+
+[Worked SQL example](https://javorraca.github.io/duckboost/vignettes/tuning.html)

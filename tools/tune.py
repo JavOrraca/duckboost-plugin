@@ -3,33 +3,50 @@
 import argparse
 from itertools import product
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
 
 
 INITIAL = (30, 3, 0.1)
-PREVIEW = {"Initial": INITIAL, "Balanced": (60, 3, 0.1), "Thorough": (100, 4, 0.05)}
-HERE = Path(__file__).resolve().parent
-# Per-skill uploads include a local copy. Marketplace installs share one helper.
-WORKFLOW = HERE / "workflow.py"
-if not WORKFLOW.is_file():
-    WORKFLOW = HERE.parents[1] / "duckboost-export" / "scripts" / "workflow.py"
+PREVIEW = {"Initial": INITIAL, "Balanced": (60, 3, 0.1), "Thorough": (200, 4, 0.01)}
+GRIDS = {
+    "balanced": ([30, 60, 100], [2, 3], [0.1]),
+    "thorough": ([30, 60, 100, 200, 500], [2, 3, 4, 5], [0.01, 0.03, 0.05, 0.1]),
+}
+WORKFLOW = Path(__file__).with_name("workflow.py")
 
 
-def candidates(plan):
+def candidates(plan, rounds=None, depths=None, rates=None):
+    if rounds or depths or rates:
+        if plan:
+            raise ValueError("Choose a preset with --plan or supply your own grid separately.")
+        grid = []
+        for choices, default in zip((rounds, depths, rates), INITIAL):
+            values = dict.fromkeys(choices or [default])
+            if any(not 0 < value < math.inf for value in values):
+                raise ValueError("Use positive, finite grid values.")
+            grid.append(values)
+        return [("Custom", settings) for settings in product(*grid)]
+    if plan is None:
+        plan = "preview"
     if plan == "preview":
         return PREVIEW.items()
     if plan == "quick":
         return [("Initial", INITIAL)]
-    depths, rates = ([2, 3], [0.1]) if plan == "balanced" else ([2, 3, 4], [0.1, 0.05])
-    return [(plan.title(), settings) for settings in product([30, 60, 100], depths, rates)]
+    return [(plan.title(), settings) for settings in product(*GRIDS[plan])]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("csv", type=Path)
-    parser.add_argument("--plan", choices=["preview", "quick", "balanced", "thorough"], default="preview")
+    parser.add_argument("--plan", choices=["preview", "quick", *GRIDS],
+                        help="Preset for the search. Defaults to preview without a custom grid.")
+    grid = parser.add_argument_group("Custom grid", "Omit --plan. Each combination is a separate fit.")
+    grid.add_argument("--n-estimators", type=int, nargs="+", metavar="N", help="Tree counts (default 30)")
+    grid.add_argument("--max-depth", type=int, nargs="+", metavar="N", help="Tree depths (default 3)")
+    grid.add_argument("--learning-rate", type=float, nargs="+", metavar="RATE", help="Rates (default 0.1)")
     parser.add_argument("--target", required=True)
     parser.add_argument("--numeric", nargs="+", default=[])
     parser.add_argument("--categorical", nargs="+", default=[])
@@ -40,6 +57,10 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--duckdb", default="duckdb")
     args = parser.parse_args()
+    try:
+        settings = candidates(args.plan, args.n_estimators, args.max_depth, args.learning_rate)
+    except ValueError as error:
+        parser.error(str(error))
     # Deliberately no --output option. Only the separately chosen final fit may see test scores.
     base = [
         sys.executable, str(WORKFLOW), str(args.csv.resolve()), "--pilot",
@@ -57,7 +78,7 @@ def main():
         base.append("--calibrate")
     results = []
     before = args.csv.stat()
-    for label, (rounds, depth, rate) in candidates(args.plan):
+    for label, (rounds, depth, rate) in settings:
         proc = subprocess.run(
             [*base, "--n-estimators", str(rounds), "--max-depth", str(depth), "--learning-rate", str(rate)],
             stdout=subprocess.PIPE, text=True,

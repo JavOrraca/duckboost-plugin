@@ -1,4 +1,4 @@
-"""Fit a local CSV and export one DuckDB query. See ../SKILL.md for examples."""
+"""Fit a local CSV and export one DuckDB query. See tools/README.md for examples."""
 
 import argparse
 from hashlib import sha256

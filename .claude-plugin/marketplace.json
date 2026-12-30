@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "duckboost",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "source": "./plugins/duckboost",
       "description": "Prepare data, train and tune duckboost models in DuckDB, and export predictions as reusable SQL."
     }

@@ -17,15 +17,17 @@ both installable archives in `dist/`.
   checkout. Keep the attribution with the data. Run each fenced SQL example
   in a fresh session from `plugins/duckboost/`.
 - Preserve the same rows, feature order, preprocessing, seed and folds across
-  the regression or binary example, tuning helper and final export. Ask
-  before the preview and get a Quick, Balanced or Thorough choice before
-  testing. Select settings on validation data and score the test set once.
-  For regression with `--calibrate`, reserve fold 3 for the median residual
-  adjustment throughout, including the pilot and final fit.
+  the regression or binary example, SQL tuning grid and final export.
+  Ask before the preview and agree on candidate lists before longer runs.
+  Select settings on validation data and score the test set once.
+  For regression with bias correction, reserve fold 3 for the median
+  residual adjustment throughout, including the pilot and final fit.
 - Update the matching website instructions and app downloads in the
   duckboost repository. Include the CSV and its attribution in standalone
-  skills, as well as every script the skill needs. The marketplace archives
-  have a different directory structure from individual skill uploads.
+  skills. Keep skills self-contained with instructions and DuckDB SQL.
+  The optional tools in `tools/` stay outside the installed plugin and
+  all app archives. The marketplace archives have a different directory
+  structure from individual skill uploads.
 
 ## Prepare a release
 
@@ -47,7 +49,7 @@ both installable archives in `dist/`.
    `python3 tests/check_tuning.py` and `python3 tests/check_workflow.py`.
    Test supported fallback builds as well. Extract each archive into a
    clean directory. Check both clients can install the marketplace and
-   find all six skills, the data and the tuning and export helpers.
+   find all six skills and the data. Verify that no scripts are bundled.
 
 ## Publish and verify
 

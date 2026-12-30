@@ -21,11 +21,10 @@ DuckDB 2.0.1 session and data. Keep training local.
   median. Both errors are in the target units. If large misses cost much
   more, consider RMSE and compare with the training mean instead.
 - If the user wants to correct a systematic bias, reserve calibration
-  rows **before fitting**. With the export helper, use `--calibrate` for
-  both `--pilot` and `--output`. Keep group 3 out of model training and
-  compute the median of measured minus predicted values on it. Apply that
-  offset to new estimates. Judge the effect on group 4. The unadjusted
-  example below uses group 3 for training, so its split differs.
+  rows **before fitting**. Keep group 3 out of all training and compute
+  `median(mass - duckboost_predict_raw(model, features))` on it for each fit.
+  Add this offset to predictions in both validation and exported SQL. Judge
+  the effect on group 4. The unadjusted example uses group 3 for training.
 
 ## How close can we get to a penguin's weight without a scale?
 
@@ -75,12 +74,13 @@ at scoring time. Unseen strings take the missing branch.
 
 ## Let the person choose the next step
 
-Ask whether they want a small preview of tuning time and model size.
-Only run a preview with consent, on a subset of training rows. Use
-`duckboost-tune` when available. Before any final test, offer **Quick**
-(keep the current settings), **Balanced** (compare six combinations) or
-**Thorough** (compare 18 with extra validation when feasible). Explain
-the costs and wait for a choice. For a walkthrough, stop here.
+Ask whether to keep the initial settings, try a small preview or compare
+a custom grid in SQL. With consent, train on a fixed subset of training
+rows and compare on the same validation rows. Change the number of trees,
+maximum depth and learning rate, including 0.01 if useful. Show actual
+trees, validation MAE and scoring SQL bytes for each fit. Use
+`duckboost-tune` when available or the [SQL guide](https://javorraca.github.io/duckboost/vignettes/tuning.html).
+Explain the costs and wait for a choice. For a walkthrough, stop here.
 
 Choose on validation, then freeze the settings and refit on groups 1–4
 (exclude group 3 if reserved for calibration). Recompute the simple guess

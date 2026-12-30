@@ -30,9 +30,9 @@ jobs:
           duckdb -bail -c "INSTALL duckboost FROM community; LOAD duckboost;"
       - name: Check both plugin manifests and run the documented examples
         run: python tests/check_skills.py
-      - name: Verify exported SQL with missing values and new categories
+      - name: Check optional export tool with missing values and new categories
         run: python tests/check_workflow.py
-      - name: Check the tuning preview and search budgets
+      - name: Check optional tuning tool presets and custom grids
         run: python tests/check_tuning.py
 
   release:

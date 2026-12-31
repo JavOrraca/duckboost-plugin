@@ -1,11 +1,11 @@
 # Releasing duckboost-plugin
 
-Match the duckboost extension's semantic version (`X.Y.Z`) by default,
-starting with `0.2.0`. Check the target extension release and its supported
-DuckDB version before preparing the plugin. If a separate plugin version
-is justified, for example to fix an installation issue between extension
-releases, explain the reason and list the supported extension versions in
-the release notes. Keep published versions immutable.
+Use the duckboost extension version (`X.Y.Z`) for a matching release.
+For a plugin-only update, append a positive revision number (`X.Y.Z.N`).
+For example, plugin `0.2.2.1` is the first revision for duckboost `0.2.2`.
+This four-part label is a project convention outside strict SemVer. Check
+the supported DuckDB and duckboost versions and list them in the release
+notes. Keep published versions immutable.
 
 Every plugin release must have a matching Git tag, a GitHub Release and
 both installable archives in `dist/`.
@@ -17,17 +17,21 @@ both installable archives in `dist/`.
   checkout. Keep the attribution with the data. Run each fenced SQL example
   in a fresh session from `plugins/duckboost/`.
 - Preserve the same rows, feature order, preprocessing, seed and folds across
-  the regression or binary example, tuning helper and final export. Ask
-  before the preview and get a Quick, Balanced or Thorough choice before
-  testing. Select settings on validation data and score the test set once.
-  For regression with `--calibrate`, reserve fold 3 for the median residual
-  adjustment throughout, including the pilot and final fit.
+  the regression or binary example, SQL tuning grid and final export.
+  Ask before the preview and agree on candidate lists before longer runs.
+  Select settings on validation data and score the test set once.
+  For regression with bias correction, reserve fold 3 for the median
+  residual adjustment throughout, including the pilot and final fit.
 - Update the matching website instructions and app downloads in the
   duckboost repository. Include the CSV and its attribution in standalone
-  skills, as well as every script the skill needs. The marketplace archives
-  have a different directory structure from individual skill uploads.
+  skills. Keep skills self-contained with instructions and DuckDB SQL.
+  The optional tools in `tools/` stay outside the installed plugin and
+  all app archives. The marketplace archives have a different directory
+  structure from individual skill uploads.
 
 ## Prepare a release
+
+Use the complete plugin version, including any revision, wherever you see `VERSION`.
 
 1. Set the duckboost entry's `version` in both marketplace configurations,
    `.agents/plugins/marketplace.json` and `.claude-plugin/marketplace.json`.
@@ -36,24 +40,24 @@ both installable archives in `dist/`.
    `plugins/duckboost/.claude-plugin/plugin.json`. Clients can prefer the
    plugin manifest, so verify all four values.
 2. Update the download links in `README.md` and write release notes in
-   `releases/X.Y.Z.md`. Stage new plugin files before packaging. The build
+   `releases/VERSION.md`. Stage new plugin files before packaging. The build
    includes tracked plugin files, both marketplace definitions and the license.
    The version's release notes double as the archive README.
-3. Run `python3 scripts/package.py`. Commit both `dist/duckboost-plugin-X.Y.Z.zip`
-   and `dist/duckboost-plugin-X.Y.Z.tar.gz` with the source changes. Keep the
+3. Run `python3 scripts/package.py`. Commit both `dist/duckboost-plugin-VERSION.zip`
+   and `dist/duckboost-plugin-VERSION.tar.gz` with the source changes. Keep the
    current pair in `dist/` and preserve older archives on their GitHub Releases.
-4. Run `python3 scripts/package.py --check --tag vX.Y.Z`. With Python 3.10+,
+4. Run `python3 scripts/package.py --check --tag vVERSION`. With Python 3.10+,
    DuckDB 2.0.1 and duckboost installed, run `python3 tests/check_skills.py`,
    `python3 tests/check_tuning.py` and `python3 tests/check_workflow.py`.
    Test supported fallback builds as well. Extract each archive into a
    clean directory. Check both clients can install the marketplace and
-   find all six skills, the data and the tuning and export helpers.
+   find all six skills and the data. Verify that no scripts are bundled.
 
 ## Publish and verify
 
 Use the tested, merged commit for an authorized release. The tag must be
 `v` followed by the exact marketplace version. Never move an existing tag.
-Use the same tag for the GitHub Release, title it `duckboost-plugin vX.Y.Z`
+Use the same tag for the GitHub Release, title it `duckboost-plugin vVERSION`
 and attach both files from `dist/`. GitHub's automatic source archives do
 not replace these installable bundles.
 

@@ -14,6 +14,8 @@ the original untouched and share summary counts instead of private rows.
 
 1. Preview the structure with `DESCRIBE SELECT * FROM read_csv('file.csv', all_varchar=true, hive_partitioning=false);`.
    Use physical CSV fields only. A folder like `year=2025` can otherwise replace a column.
+   For one CSV, materialize `SELECT *` in a temporary table before choosing
+   fields so hidden metadata such as `filename` cannot stand in for a missing column.
    Check delimiter, quoting, encoding and headers. For Excel, use DuckDB's
    [excel extension](https://duckdb.org/docs/stable/core_extensions/excel)
    if available and allowed. Inspect the right tab with
@@ -97,7 +99,8 @@ missingness, target distribution and unresolved choices. Leave out missing
 targets, IDs, answer proxies and information recorded too late. Hold out
 later dates for forecasting or whole entities for new customers. Use a
 seeded split for independent rows and preserve class proportions when
-possible. Save the assignments before modeling. Learn fills, category
+possible. Keep one fixed local snapshot and record its column names, row
+order and split assignments before modeling. Learn fills, category
 dictionaries and any feature selection on each training fold alone, then
 apply unchanged to its validation rows. Keep the test set for the final
 decision. Ask before saving a cleaned file and record how to repeat the work.

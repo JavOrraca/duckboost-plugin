@@ -105,11 +105,12 @@ poor results for rare classes.
 
 ## Before the final test
 
-Offer a small tuning preview on training data only and wait for consent.
-Use `duckboost-tune` if available. Ask the person to choose **Quick**
-(keep current settings), **Balanced** (six combinations) or **Thorough**
-(18 with extra validation if feasible). Wait for their choice. For a demo
-that only needs validation, stop here.
+Ask whether to keep the current settings, preview a few fits or compare a
+custom grid in SQL. Use `duckboost-tune` if available. Keep the stratified
+folds, features and labels here. Vary tree count, depth and learning rate
+(e.g. 0.01, 0.05, 0.1). Fit only on training rows. Compare the same
+validation rows, decision costs, actual tree counts and scoring SQL bytes.
+Wait for their choice. For a demo that only needs validation, stop here.
 
 Pick settings and any cutoff using validation costs. Freeze both and
 refit the chosen model and baseline on groups 1–4. Evaluate group 5 once.

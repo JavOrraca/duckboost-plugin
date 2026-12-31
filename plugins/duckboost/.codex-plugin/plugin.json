@@ -1,6 +1,6 @@
 {
   "name": "duckboost",
-  "version": "0.2.2",
+  "version": "0.2.2.1",
   "description": "Prepare data, train and tune duckboost models in DuckDB, and export predictions as reusable SQL.",
   "author": {
     "name": "Javier Orraca-Deatcu"

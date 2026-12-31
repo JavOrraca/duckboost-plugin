@@ -10,7 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-PLUGIN = Path(__file__).resolve().parents[1] / "plugins/duckboost"
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugins/duckboost"
 CLI = sys.argv[1] if len(sys.argv) > 1 else "duckdb"
 STOCK = sys.argv[2] if len(sys.argv) > 2 else CLI
 PENGUINS = [PLUGIN / "data/penguins.csv", "--numeric", "bill_length_mm", "bill_depth_mm", "flipper_length_mm"]
@@ -28,7 +29,7 @@ def run(*args, fail=None):
 
 
 def fit(*args, fail=None):
-    return run(sys.executable, PLUGIN / "skills/duckboost-export/scripts/workflow.py",
+    return run(sys.executable, ROOT / "tools/workflow.py",
                "--duckdb", CLI, "--verify-duckdb", STOCK, *args, fail=fail)
 
 
@@ -129,7 +130,7 @@ with TemporaryDirectory() as tmp:
     assert str(calibrated["offset"]) in sql and calibrated["offset"] != pilot["offset"]
 
     # A tune.py array can be used directly. Match the chosen candidate and threshold.
-    search = run(sys.executable, PLUGIN / "skills/duckboost-tune/scripts/tune.py", *BINARY,
+    search = run(sys.executable, ROOT / "tools/tune.py", *BINARY,
                  "--duckdb", CLI, "--plan", "balanced")
     report.write_text(json.dumps(search))
     checked = [*BINARY, "--pilot-report", report]

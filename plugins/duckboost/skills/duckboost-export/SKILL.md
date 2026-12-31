@@ -5,182 +5,161 @@ description: Deliver one reusable DuckDB SQL file that scores new raw rows witho
 
 # Score the next batch with one file
 
-A field team could ask “Give me a file that estimates each new bird’s
-weight from its measurements, even when some measurements are missing.”
-Deliver one SQL query that runs on a table or view called `incoming`.
-Each prediction keeps its bird's ID. The scoring machine needs only DuckDB.
+Confirm the prediction, the inputs available at that moment, their names and
+units, the decision that follows, and a new local destination. Use authorized
+data. Keep the model and SQL private. Both can contain training values.
+These instructions use DuckDB 2.0.1 and duckboost for fitting. The saved
+query runs in plain DuckDB over a table or view called `incoming`.
 
-Confirm which inputs will exist at prediction time, their names and units,
-the decision that follows, and the destination. Work locally with authorized
-data. Keep the model and SQL private. Both can contain values from training.
+## Before the final fit
 
-## Fit from a CSV
+1. Inspect the physical input columns and preserve a fixed local snapshot.
+   Check missing markers, invalid or nonfinite numbers, duplicate keys,
+   excluded targets and label counts. Identify future information and IDs
+   to exclude from training. Use one row per prediction.
+2. Reserve test rows before fitting. Preserve time or group boundaries
+   where needed. For independent observations, use the same folds throughout
+   validation, tuning and final export. Learn imputation and categories
+   inside each fit. Confirm the snapshot, row order, seed, input types,
+   cleaning and versions still match the validation run.
+3. Offer a tuning preview and wait for the user's choice. Freeze the settings
+   and any threshold on validation data. Refit once on training and validation
+   rows, excluding calibration rows, and recompute the simple baseline on
+   the same rows. Test once. If the final fit already exists, reuse it.
 
-Use **Python 3.10+** (standard library), the **DuckDB 2.0.1 CLI** and an
-installed duckboost extension for fitting. Run from the plugin root. In
-a standalone skill folder replace `skills/duckboost-export/scripts/` with
-`scripts/`. Pass `--duckdb /path/to/duckdb` if needed.
+## Fit and verify a penguin example in the CLI
 
-1. Start with duckboost-prepare. Choose one fixed CSV with a header and
-   **independent rows**. Check missing markers, malformed numbers, units,
-   available predictors and label counts. Do any joins, reshaping or unit
-   conversions consistently upstream. For repeated subjects or future dates,
-   split by group or time in custom SQL instead.
-2. Try the validation run below. Offer a small tuning preview with
-   duckboost-tune. Agree on the settings and decision rule before using
-   the test rows. Defaults are 30 trees, depth 3, learning rate 0.1 and
-   seed 42. Set `--n-estimators`, `--max-depth`, `--learning-rate` and
-   `--seed` consistently across runs.
-3. With permission to save a local report, redirect the JSON below to a new
-   private file with `> pilot.json`. Alternatively, save the JSON from
-   `tune.py` for the agreed plan. Keep the report local. It contains the
-   CSV's SHA-256 fingerprint, headers, input roles, cleaning and split rules,
-   counts, settings, versions and any binary threshold.
-4. Replace `--pilot` with `--pilot-report pilot.json --output mass.sql`
-   **once** to refit and test the chosen workflow. Pass the chosen settings.
-   The helper checks for a matching validation fit before using the test
-   rows. If the data or threshold changes, repeat validation. Without a
-   saved report, `--output mass.sql` still works and `pilot_checked` is false.
-   Use a new output path. The helper refuses to overwrite.
+Run from the plugin root or standalone skill folder containing
+`data/penguins.csv`. This example starts a fresh DuckDB session after
+selection. The [tuning example](https://javorraca.github.io/duckboost/vignettes/tuning.html)
+selected 30 rounds, depth 2 and rate 0.1 with a five-gram tolerance.
+For another run use its selected values. The file is already clean and
+the two missing masses are excluded after numbering the rows. Fold 5
+holds the 68 test birds. The training median is the baseline.
 
-```sh
-python3 skills/duckboost-export/scripts/workflow.py data/penguins.csv \
-  --target body_mass_g --numeric bill_length_mm bill_depth_mm flipper_length_mm \
-  --categorical island sex --pilot
-```
-
-For a second question, “Is this bird a Gentoo?”, choose the positive
-event explicitly. Every other nonmissing label is negative. Replace
-`--pilot` with `--pilot-report event.json --output gentoo.sql` after
-selecting the threshold on validation data using the costs of missed
-events and false alarms. Save the chosen validation run as `event.json`.
-
-```sh
-python3 skills/duckboost-export/scripts/workflow.py data/penguins.csv \
-  --target species --positive Gentoo --threshold 0.5 \
-  --numeric bill_length_mm bill_depth_mm flipper_length_mm --pilot
-```
-
-### What gets learned and saved
-
-- Specify physical CSV headers under `--numeric` and/or `--categorical`.
-  The reader ignores directory keys and virtual columns such as `filename`.
-  Quote names with spaces. Keep the ID, outcome and later information out
-  of the predictors. The helper trims surrounding spaces, tabs, line breaks
-  and nonbreaking spaces. Empty strings and exact `NA` after trimming become
-  NULL. It excludes missing labels and invalid or nonfinite numeric targets.
-- The file repeats the same cleaning on incoming predictors. Numeric text is
-  converted to DOUBLE. Missing, invalid and nonfinite numbers use the training
-  median when available. Category matching is case sensitive. New categories
-  follow the missing branch. The query includes the fitted dictionaries,
-  medians and trees generated by `duckboost_to_sql_raw`.
-- Keep CSV order fixed. Row numbers assigned before exclusions determine five
-  folds via `hash(id, 42::BIGINT)`, separately by outcome for binary events.
-  Use at least five usable rows per class or five for regression. The pilot
-  fits on folds 1–3 and validates on 4, sampling up to 2,000 and 1,000 rows
-  respectively. It still scans the file. Final fitting uses 1–4 and measures
-  error on 5. The model seed does not change these folds.
-- For a systematic high or low regression estimate, optionally choose
-  `--calibrate` **from the first pilot onward**. It reserves fold 3 for the
-  median of observed minus predicted values (up to 1,000 rows in a pilot).
-  The pilot fits on 1–2, the final fit on 1, 2 and 4. The saved query adds
-  the learned offset in target units. Check validation error because holding
-  back rows can hurt. This adjustment supplies no uncertainty bounds.
-
-Report excluded targets, row counts, versions, settings, actual trees and
-SQL bytes. Compare mean absolute error with guessing the training median,
-or Brier score with guessing the training event rate. Lower is better.
-Include missed events and false alarms. Say when a simple guess wins.
-
-## Reuse the file
-
-In a fresh DuckDB CLI session, use this batch or create `incoming` from
-`read_csv('new_birds.csv', header=true, all_varchar=true, hive_partitioning=false)`. Each row needs
-a unique, non-NULL `id` plus the named predictors. Choose a different key
-with `--id bird_tag` at fit time. The training CSV needs no ID column.
-
-```text
-CREATE TEMP VIEW incoming AS
-SELECT * FROM (VALUES
-  ('P101', ' 43.1 ', '17.2', '205', 'Dream', 'male'),
-  ('P102', NULL, '16.2', '216', 'New island', 'NA')
-) t(id, bill_length_mm, bill_depth_mm, flipper_length_mm, island, sex);
-.read mass.sql
-```
-
-The result contains `id` and `prediction` in grams. With `.read gentoo.sql`
-it contains `id`, `probability` and `predicted_positive` (probability at or
-above the saved threshold). For each new batch replace the view and run the
-same query again. Match by ID, regardless of output order. In another client,
-execute the file contents as SQL after defining the view.
-
-Before writing, the helper compares native and exported scores by ID on the
-test rows plus two probes for missing, malformed and unseen values. It checks
-row coverage, absolute error within `1e-8` and exact decisions. The check
-uses a separate session with external access and extension autoloading
-disabled during scoring. Use `--verify-duckdb /path/to/stock/duckdb` for a
-separate standard CLI. Confirm `verifier.loaded` is false before claiming
-a check without duckboost. Report the maximum error and rows checked.
-
-## Already have a fit?
-
-Keep the original preprocessing, feature order, label dictionary and
-postprocessing. The export functions return SQL text. Fetch the full
-value through a client, inspect it and execute only trusted queries.
-
-| Model | Native score | Generate query text |
-| --- | --- | --- |
-| Numeric list or imported ensemble | `duckboost_predict` | `duckboost_to_sql(model, 'incoming', ['x1','x2'], MAP {'keep_columns':'id'})` |
-| Named raw pipeline | `duckboost_predict_raw` | `duckboost_to_sql_raw(model, 'incoming', MAP {'keep_columns':'id'})` |
-| Calibrated interval | `duckboost_predict_interval` | `duckboost_interval_to_sql(model, 'incoming', ['x1','x2'], ['id'])` |
-
-Match raw fields by name and type. Use `'proba':'true'` to include class
-probabilities. For intervals use separate calibration rows and
-`duckboost_calibrate_interval`. Check every bound and probability. For
-`duckboost_import`, verify scores against the original XGBoost JSON dump,
-LightGBM text or CatBoost JSON model, including missing values and split
-boundaries.
-
-### Verify a small export in SQL
-
-This separate example checks 68 validation birds and two extra cases
-without touching the final test fold. Run in a fresh session.
+If continuing the website example in the same session, start at
+`SET VARIABLE mass_sql` with its `birds` and `final_fit` tables.
+The generated text includes the cleanup for later batches. Inspect the
+text and execute only trusted SQL.
 
 ```sql
 LOAD duckboost;
-SET preserve_insertion_order=true;
-CREATE TEMP TABLE parts AS
-WITH birds AS (
-  SELECT row_number() OVER () AS id, body_mass_g AS mass, bill_length_mm, island
+SET preserve_insertion_order = true;
+CREATE TEMP TABLE birds AS
+WITH source AS (
+  SELECT row_number() OVER () AS id, body_mass_g::DOUBLE AS mass,
+         struct_pack(bill_length_mm := bill_length_mm::DOUBLE,
+                     bill_depth_mm := bill_depth_mm::DOUBLE,
+                     flipper_length_mm := flipper_length_mm::DOUBLE,
+                     island := island, sex := sex) AS features
   FROM read_csv('data/penguins.csv', nullstr='NA', hive_partitioning=false)
 )
 SELECT *, ntile(5) OVER (ORDER BY hash(id, 42::BIGINT), id) AS fold
-FROM birds WHERE isfinite(mass);
+FROM source WHERE isfinite(mass);
 
-CREATE TEMP TABLE fit AS
-SELECT duckboost_train_raw(mass, struct_pack(bill_length_mm := bill_length_mm, island := island),
-          MAP {'n_estimators':'5', 'numeric_imputation':'median'}) AS model
-FROM parts WHERE fold < 4;
-CREATE TEMP TABLE incoming AS
-SELECT id, bill_length_mm, island FROM parts WHERE fold = 4
-UNION ALL VALUES (0, NULL, NULL), (-1, 45.0, 'New island');
+CREATE TEMP TABLE final_fit AS
+SELECT median(mass) AS guess,
+       duckboost_train_raw(mass, features, MAP {
+         'task':'regression', 'numeric_imputation':'median', 'seed':'42',
+         'n_estimators':'30', 'max_depth':'2', 'learning_rate':'0.1'
+       }) AS model
+FROM birds WHERE fold <= 4;
 
-SET VARIABLE scoring_sql = (
-  SELECT duckboost_to_sql_raw(model, 'incoming', MAP {'keep_columns':'id'}) FROM fit
-);
-WITH expected AS (
-  SELECT id, duckboost_predict_raw(model, bird) AS native_score
-  FROM incoming AS bird CROSS JOIN fit
-), actual AS (
-  FROM query(getvariable('scoring_sql'))
+SELECT count(*) AS test_rows, round(avg(abs(mass - guess)), 1) AS baseline_mae_g,
+       round(avg(abs(mass - duckboost_predict_raw(model, features))), 1) AS test_mae_g
+FROM birds CROSS JOIN final_fit WHERE fold = 5;
+
+SET VARIABLE mass_sql = (
+  SELECT $$WITH clean AS (
+  SELECT id,
+         try_cast(trim(COLUMNS(['bill_length_mm', 'bill_depth_mm',
+                                'flipper_length_mm'])::VARCHAR,
+                       E' \t\r\n' || chr(160)) AS DOUBLE),
+         nullif(nullif(trim(COLUMNS(['island', 'sex'])::VARCHAR,
+                            E' \t\r\n' || chr(160)), ''), 'NA')
+  FROM incoming
 )
-SELECT count(*) = 70 AND count(DISTINCT id) = 70
-       AND countif(abs(native_score - prediction) <= 1e-8) = 70 AS agrees
-FROM expected FULL JOIN actual USING (id);
+SELECT * FROM ($$ ||
+    duckboost_to_sql_raw(model, 'clean', MAP {'keep_columns':'id'}) ||
+    ') AS scores;'
+  FROM final_fit
+);
+
+CREATE TEMP VIEW incoming AS
+SELECT id, unnest(features) FROM birds WHERE fold = 5;
+
+WITH expected AS (
+  SELECT id, duckboost_predict_raw(model, features) AS native
+  FROM birds CROSS JOIN final_fit WHERE fold = 5
+), exported AS (
+  FROM query(getvariable('mass_sql'))
+)
+SELECT count(*) AS rows_checked, count(DISTINCT id) AS unique_ids,
+       countif(abs(native - prediction) <= 1e-8) AS matches,
+       max(abs(native - prediction)) AS max_error_g
+FROM expected FULL JOIN exported USING (id);
 ```
 
-Repeat in a clean client with only the input relation and the text from
-`SELECT getvariable('scoring_sql');`. Agreement shows that predictions
-match. Judge predictive quality separately on held-out outcomes.
+Require 68 checked rows, distinct IDs and matches here. Check the actual
+expected count on other data. Report the largest absolute difference.
+This checks scoring equivalence. Report predictive quality separately,
+including the baseline, model error in grams and any limitations. Say
+when the baseline wins.
+
+## Save and replay
+
+Only after approval, check that the destination is new. **COPY can overwrite
+files.** In the fitting session save the complete query as one unquoted
+field, avoiding display truncation.
+
+```text
+COPY (SELECT getvariable('mass_sql')) TO 'my-mass.sql'
+  (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+```
+
+Start a fresh DuckDB CLI in the destination folder and run the following
+commands. Confirm duckboost is absent or unloaded before reporting that
+you tested without it. In other clients run the file contents directly.
+
+```text
+SELECT count(*) AS loaded FROM duckdb_extensions()
+WHERE extension_name = 'duckboost' AND loaded;
+CREATE TEMP VIEW incoming AS
+SELECT * FROM (VALUES
+  ('P101', ' 43.1 ', '17.2', '205', ' Dream ', 'male'),
+  ('P102', NULL, '16.2', '216', 'New island', 'NA')
+) t(id, bill_length_mm, bill_depth_mm, flipper_length_mm, island, sex);
+.read my-mass.sql
+```
+
+Match predictions to native scores by unique, non-NULL ID. Check whitespace,
+missing values, malformed numbers and unseen categories. Replace `incoming`
+for each new batch. This query trims text, treats blanks and `NA` as missing
+and uses fitted medians for missing numeric inputs where available. Unknown
+categories follow the missing branch. If a workflow joins sheets, converts
+units or reshapes columns, repeat those transformations in the query or
+document the input view. Report actual saved bytes and keep the training
+recipe and data version separately.
+
+## Adapt the SQL
+
+- For binary classification use the same positive label, stratified folds,
+  numeric features and cutoff as in duckboost-classification. Drop unused
+  columns from the cleaning step. Replace the outer `SELECT *` around the
+  generated query with e.g. `SELECT id, prediction AS probability,
+  prediction >= 0.5 AS predicted_positive` for a frozen 0.5 threshold.
+  Verify decisions exactly. Compare Brier score with the training rate,
+  and report misses and false alarms.
+- For regression bias correction reserve fold 3 before the pilot. Fit on
+  1–2 for validation and 1, 2 and 4 for the final fit. Compute
+  `median(mass - duckboost_predict_raw(model, features))` on fold 3 for
+  each fit. Add the final finite offset as a numeric literal to the outer
+  prediction and verify against adjusted native scores.
+- For positional models use `duckboost_to_sql(model, 'incoming', ['x1','x2'],
+  MAP {'keep_columns':'id'})` with the training feature order. For calibrated
+  intervals use separate calibration rows and
+  `duckboost_interval_to_sql(model, 'incoming', ['x1','x2'], ['id'])`.
+  Check each probability or bound. Compare imported models against original
+  vendor predictions, including missing inputs and split boundaries.
 
 [Worked two-session example](https://javorraca.github.io/duckboost/vignettes/train-predict-export.html)
